@@ -60,3 +60,24 @@ class TopicResponse(BaseModel):
 
 class TopicLock(BaseModel):
     is_locked: bool
+
+
+class TopicListItem(BaseModel):
+    id: int
+    author: str
+    title: str
+    created_at: datetime
+    is_locked: bool
+    is_private: bool
+    reply_count: int
+
+    @classmethod
+    def from_query_results(cls, id, author, title, created_at,is_locked, is_private, reply_count):
+        return cls(id=id,
+                   author=author,
+                   title=title,
+                   created_at=created_at,
+                   is_locked=is_locked,
+                   is_private=is_private,
+                   reply_count=reply_count
+        )
