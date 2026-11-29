@@ -121,14 +121,40 @@ def update_user_profile(current_user: User, data: UserUpdate) -> bool | None:
 
 
 def self_delete_user(current_user: User) -> bool:
-    result = update_query('''UPDATE users SET is_blocked = TRUE WHERE user_id = ? AND is_blocked = FALSE''',
-                              (current_user.user_id, )
-                              )
+    user_id = current_user.user_id
+    deleted_password = 'deleted password'
 
-    is_deleted = result > 0
+    for attempt in range(1000):
+        if attempt == 0:
+            deleted_username = f'deleted{user_id}'
+            deleted_email = f'deleted{user_id}@deleted.com'
 
-    return is_deleted
+            if len(deleted_username) > 16:
+                deleted_username = f'del{user_id}'
+        else:
+            deleted_username = f'del{user_id:x}_{attempt}'
+            deleted_email = f'deleted{user_id}_{attempt}@deleted.com'
 
+        existing_user = read_query('''SELECT user_id FROM users WHERE (username = ? OR email = ?) AND user_id != ?''',
+                                   (deleted_username, deleted_email, user_id)
+                                   )
+
+        if existing_user:
+            continue
+
+        try:
+            result = update_query('''UPDATE users SET first_name = 'Deleted', last_name = 'Deleted', username = ?, email = ?, password_hash = ?, is_blocked = TRUE WHERE user_id = ? AND is_blocked = FALSE''',
+                                  (deleted_username, deleted_email, deleted_password, user_id)
+                                  )
+
+            return result > 0
+
+        except IntegrityError as error:
+            if error.errno == 1062:
+                continue
+            raise
+
+    return False
 
 
 def admin_set_blocked(current_user: User, user_id: int, is_blocked: bool) -> tuple[bool, str | None]:
@@ -143,17 +169,56 @@ def admin_set_blocked(current_user: User, user_id: int, is_blocked: bool) -> tup
     if user is None:
         return False, "not_found"
 
-    if user.is_blocked == is_blocked:
-        return True, None
+    if user.is_admin():
+        return False, "invalid_change"
 
-    result = update_query("""UPDATE users SET is_blocked = ? WHERE user_id = ?""",
-                          (is_blocked, user_id)
-                          )
+    if user.is_blocked and (
+        user.username in (f'deleted{user_id}', f'del{user_id}')
+        or user.username.startswith(f'del{user_id:x}_')
+    ):
+        return False, "deleted_user"
 
-    is_updated = result > 0, None if result > 0 else "not_found"
+    if not is_blocked:
+        if not user.is_blocked:
+            return True, None
 
-    return is_updated
+        return False, "deleted_user"
 
+    deleted_password = 'deleted password'
+
+    for attempt in range(1000):
+
+        if attempt == 0:
+            deleted_username = f'deleted{user_id}'
+            deleted_email = f'deleted{user_id}@deleted.com'
+
+            if len(deleted_username) > 16:
+                deleted_username = f'del{user_id}'
+
+        else:
+            deleted_username = f'del{user_id:x}_{attempt}'
+            deleted_email = f'deleted{user_id}_{attempt}@deleted.com'
+
+        existing_user = read_query('''SELECT user_id FROM users WHERE (username = ? OR email = ?) AND user_id != ?''',
+                                   (deleted_username, deleted_email, user_id)
+                                   )
+
+        if existing_user:
+            continue
+
+        try:
+            result = update_query('''UPDATE users SET first_name = 'Deleted', last_name = 'Deleted', email = ?, username = ?, password_hash = ?, is_blocked = TRUE WHERE user_id = ?''',
+                                  (deleted_email, deleted_username, deleted_password, user_id)
+                                  )
+
+            return result > 0, None if result > 0 else "not_found"
+
+        except IntegrityError as error:
+            if error.errno == 1062:
+                continue
+            raise
+
+    return False, "delete_failed"
 
 
 def admin_set_role(current_user: User, user_id: int, role_name: str) -> tuple[bool, str | None]:
@@ -170,6 +235,9 @@ def admin_set_role(current_user: User, user_id: int, role_name: str) -> tuple[bo
 
     if user is None:
         return False, "not_found"
+
+    if user.is_blocked:
+        return False, "deleted_user"
 
     if user.role_name == role_name:
         return True, None

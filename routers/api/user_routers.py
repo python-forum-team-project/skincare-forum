@@ -113,6 +113,16 @@ def admin_block_user(user_id: int, data: BlockUpdate, current_user: User = Depen
                 status_code=404,
                 detail='User not found'
             )
+        elif result[1] == 'deleted_user':
+            raise HTTPException(
+                status_code=403,
+                detail='Deleted accounts cannot be restored'
+            )
+        elif result[1] == 'invalid_change':
+            raise HTTPException(
+                status_code=403,
+                detail='Cannot delete an administrator'
+            )
 
     return {"message": "User status updated successfully"}
 
@@ -146,6 +156,11 @@ def admin_change_role(user_id: int, data: RoleUpdate, current_user: User = Depen
             raise HTTPException(
                 status_code=403,
                 detail='Can not demote Admin'
+            )
+        elif result[1] == 'deleted_user':
+            raise HTTPException(
+                status_code=403,
+                detail='Cannot change the role of a deleted user'
             )
 
     return {"message": "User role updated successfully"}

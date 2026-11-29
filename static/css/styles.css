@@ -350,15 +350,6 @@ footer p:first-child {
     background-color: #733333;
 }
 
-.admin-table .admin-unblock {
-    border-color: #3d6457;
-    background-color: #3d6457;
-}
-
-.admin-table .admin-unblock:hover {
-    background-color: #2d4c41;
-}
-
 .admin-table select:focus-visible, .admin-table:focus-visible {
     outline: 3px solid #668d7f;
     outline-offset: 3px;

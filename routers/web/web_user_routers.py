@@ -209,23 +209,29 @@ def admin_block(request: Request, user_id: int, is_blocked: bool = Form(...), cs
 
     success, error = admin_set_blocked(current_user, user_id, is_blocked)
 
-    if error == 'self_change':
-        raise HTTPException(
-            status_code=403,
-            detail='Cannot change your own status'
-        )
-
-    if error == 'not_found':
-        raise HTTPException(
-            status_code=404,
-            detail='User not found'
-        )
-
     if not success:
-        raise HTTPException(
-            status_code=403,
-            detail='Admin access required'
-        )
+        if error == 'not_admin':
+            raise HTTPException(
+                status_code=403,
+                detail='Admin access required'
+            )
+
+        elif error == 'self_change':
+            request.session['error_message'] = 'Cannot change your own status'
+
+        elif error == 'not_found':
+            request.session['error_message'] = 'User not found'
+
+        elif error == 'deleted_user':
+            request.session['error_message'] = 'Deleted accounts cannot be restored'
+
+        elif error == 'invalid_change':
+            request.session['error_message'] = 'Cannot delete an administrator'
+
+        else:
+            request.session['error_message'] = 'Could not update user status'
+
+        return RedirectResponse(url='/admin/users', status_code=303)
 
     request.session['success_message'] = ('User blocked successfully' if is_blocked else 'User unblocked successfully')
 
@@ -255,30 +261,26 @@ def admin_role_update(request: Request, user_id: int, role_name: str = Form(...)
                 status_code=403,
                 detail='Admin access required'
             )
+
         elif error == 'self_change':
-            raise HTTPException(
-                status_code=403,
-                detail='Can not change your role'
-            )
+            request.session['error_message'] = 'Cannot change your own role'
+
         elif error == 'not_found':
-            raise HTTPException(
-                status_code=404,
-                detail='User not found'
-            )
+            request.session['error_message'] = 'User not found'
+
         elif error == 'invalid_role':
-            raise HTTPException(
-                status_code=422,
-                detail='Invalid role'
-            )
+            request.session['error_message'] = 'Invalid role'
+
         elif error == 'invalid_change':
             request.session['error_message'] = 'Cannot demote an administrator'
-            return RedirectResponse(url='/admin/users', status_code=303)
 
-        raise HTTPException(
-            status_code=400,
-            detail='Could not update user role'
-        )
+        elif error == 'deleted_user':
+            request.session['error_message'] = 'Cannot change the role of a deleted user'
 
-    request.session['success_message'] = 'User role updated successfully'
+        else:
+            request.session['error_message'] = 'Could not update user role'
+
+    else:
+        request.session['success_message'] = 'User role updated successfully'
 
     return RedirectResponse(url='/admin/users', status_code=303)
