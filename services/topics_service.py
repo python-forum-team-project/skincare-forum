@@ -8,34 +8,42 @@ from fastapi import Query
 
 
 #GET
-def get_topic_by_id(id: int):
+def get_topic_by_id(id: int, user: User | None):
+    topic_model = _get_topic_model(id)
+    if not topic_model:
+        return errors.TOPIC_NOT_FOUND
+
+    member_ids = _get_topic_member_ids(id)
+    if not permissions.can_view_topic(user, topic_model, member_ids):
+        if user is None:
+            return errors.LOGIN_REQUIRED
+        return errors.CANNOT_VIEW_TOPIC
+
     topic = read_query('''
-    SELECT 
+    SELECT
         t.topic_id,
         u.username AS `author`,
         t.title,
         t.content,
         t.created_at,
-        t.is_locked
+        t.is_locked,
+        t.is_private
     FROM topics AS t
     JOIN users AS u ON t.author_id = u.user_id
     WHERE t.topic_id = ?
-    ''', (id,))
-
-    if not topic:
-        return errors.TOPIC_NOT_FOUND
+    ''', (id,)) #трябва да го направим да е юзърнейма а не айдито
 
     topic_replies = read_query('''
-    SELECT 
-        r.reply_id, 
-        r.topic_id, 
+    SELECT
+        r.reply_id,
+        r.topic_id,
         r.author_id,
         r.content,
         r.created_at
     FROM replies AS r
     WHERE r.topic_id = ?
     ORDER BY r.created_at
-    ''', (id,)) #после ще променим author_id на username
+    ''', (id,))
 
     all_topic_replies = [Reply.from_query_result(*row) for row in topic_replies]
 
@@ -189,3 +197,13 @@ def _get_topic_model(topic_id: int) -> Topic | None:
         SELECT topic_id, author_id, title, content, is_private, is_locked
         FROM topics WHERE topic_id = ?''', (topic_id,))
     return next((Topic.from_query_result(*row) for row in rows), None)
+
+
+def _get_topic_member_ids(topic_id: int) -> list[int]:
+    rows = read_query('''
+        SELECT user_id
+        FROM topic_members
+        WHERE topic_id = ?
+    ''', (topic_id,))
+
+    return [row[0] for row in rows]

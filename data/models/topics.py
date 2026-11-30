@@ -43,16 +43,18 @@ class TopicResponse(BaseModel):
     content: str
     created_at: datetime
     is_locked: bool
+    is_private: bool
     replies: list[Reply] = []
 
     @classmethod
-    def from_query_results(cls, id, author, title, content, created_at,is_locked, replies):
+    def from_query_results(cls, id, author, title, content, created_at, is_locked, is_private, replies):
         return cls(id=id, 
                    author=author, 
                    title=title, 
                    content=content,
                    created_at=created_at, 
                    is_locked=is_locked,
+                   is_private=is_private,
                    replies=replies
                    )
 
