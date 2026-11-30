@@ -335,18 +335,20 @@ class WebAdmin_Should(unittest.TestCase):
         mock_block.assert_not_called()
 
     @patch('routers.web.web_user_routers.admin_set_blocked', return_value=(False, 'self_change'))
-    def test_rejectsChangingOwnStatus(self, mock_block):
-        with self.assertRaises(HTTPException) as error:
-            web_user_routers.admin_block(self.request, 4, True, 'test-csrf')
+    def test_storesErrorMessage_whenAdminChangesOwnStatus(self, mock_block):
+        response = web_user_routers.admin_block(self.request, 4, True, 'test-csrf')
 
-        self.assertEqual(403, error.exception.status_code)
+        self.assertEqual(303, response.status_code)
+        self.assertEqual('/admin/users', response.headers['location'])
+        self.assertEqual('Cannot change your own status', self.request.session['error_message'])
 
     @patch('routers.web.web_user_routers.admin_set_blocked', return_value=(False, 'not_found'))
-    def test_returns404_whenBlockedUserDoesNotExist(self, mock_block):
-        with self.assertRaises(HTTPException) as error:
-            web_user_routers.admin_block(self.request, 99, True, 'test-csrf')
+    def test_storesErrorMessage_whenUserDoesNotExist(self, mock_block):
+        response = web_user_routers.admin_block(self.request, 99, True, 'test-csrf')
 
-        self.assertEqual(404, error.exception.status_code)
+        self.assertEqual(303, response.status_code)
+        self.assertEqual('/admin/users', response.headers['location'])
+        self.assertEqual('User not found', self.request.session['error_message'])
 
     @patch('routers.web.web_user_routers.admin_set_blocked')
     def test_rejectsInvalidCsrf_beforeBlockingUser(self, mock_block):
@@ -383,11 +385,12 @@ class WebAdmin_Should(unittest.TestCase):
         self.assertNotIn('success_message', self.request.session)
 
     @patch('routers.web.web_user_routers.admin_set_role', return_value=(False, 'invalid_role'))
-    def test_returns422_whenRoleIsInvalid(self, mock_role):
-        with self.assertRaises(HTTPException) as error:
-            web_user_routers.admin_role_update(self.request, 7, 'owner', 'test-csrf')
+    def test_storesErrorMessage_whenRoleIsInvalid(self, mock_role):
+        response = web_user_routers.admin_role_update(self.request, 7, 'owner', 'test-csrf')
 
-        self.assertEqual(422, error.exception.status_code)
+        self.assertEqual(303, response.status_code)
+        self.assertEqual('/admin/users', response.headers['location'])
+        self.assertEqual('Invalid role', self.request.session['error_message'])
 
     @patch('routers.web.web_user_routers.admin_set_role')
     def test_rejectsInvalidCsrf_beforeChangingRole(self, mock_role):

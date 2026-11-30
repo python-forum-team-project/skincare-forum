@@ -120,15 +120,55 @@ def update_user_profile(current_user: User, data: UserUpdate) -> bool | None:
     return True
 
 
+def is_deleted_user(user_id: int) -> bool:
+
+    password = read_query('''SELECT password_hash FROM users WHERE user_id = ?''',
+                          (user_id, )
+                          )
+    if not password:
+        return False
+
+    if password[0][0] == 'deleted password':
+        return True
+
+    return False
+
+
 def self_delete_user(current_user: User) -> bool:
-    result = update_query('''UPDATE users SET is_blocked = TRUE WHERE user_id = ? AND is_blocked = FALSE''',
-                              (current_user.user_id, )
-                              )
+    user_id = current_user.user_id
+    deleted_password = 'deleted password'
 
-    is_deleted = result > 0
+    for attempt in range(1000):
+        if attempt == 0:
+            deleted_username = f'deleted{user_id}'
+            deleted_email = f'deleted{user_id}@deleted.com'
 
-    return is_deleted
+            if len(deleted_username) > 16:
+                deleted_username = f'del{user_id}'
+        else:
+            deleted_username = f'del{user_id:x}_{attempt}'
+            deleted_email = f'deleted{user_id}_{attempt}@deleted.com'
 
+        existing_user = read_query('''SELECT user_id FROM users WHERE (username = ? OR email = ?) AND user_id != ?''',
+                                   (deleted_username, deleted_email, user_id)
+                                   )
+
+        if existing_user:
+            continue
+
+        try:
+            result = update_query('''UPDATE users SET first_name = 'Deleted', last_name = 'Deleted', username = ?, email = ?, password_hash = ?, is_blocked = TRUE WHERE user_id = ? AND is_blocked = FALSE''',
+                                  (deleted_username, deleted_email, deleted_password, user_id)
+                                  )
+
+            return result > 0
+
+        except IntegrityError as error:
+            if error.errno == 1062:
+                continue
+            raise
+
+    return False
 
 
 def admin_set_blocked(current_user: User, user_id: int, is_blocked: bool) -> tuple[bool, str | None]:
@@ -143,17 +183,89 @@ def admin_set_blocked(current_user: User, user_id: int, is_blocked: bool) -> tup
     if user is None:
         return False, "not_found"
 
+    if user.is_admin():
+        return False, "invalid_change"
+
+    if is_deleted_user(user_id):
+        return False, "deleted_user"
+
     if user.is_blocked == is_blocked:
         return True, None
 
-    result = update_query("""UPDATE users SET is_blocked = ? WHERE user_id = ?""",
-                          (is_blocked, user_id)
+    result = update_query('''UPDATE users SET is_blocked = ? WHERE user_id = ? AND password_hash != ?''',
+                          (is_blocked, user_id, 'deleted password')
                           )
 
-    is_updated = result > 0, None if result > 0 else "not_found"
+    if result == 0:
+        if is_deleted_user(user_id):
+            return False, "deleted_user"
 
-    return is_updated
+        return False, "not_found"
 
+    return True, None
+
+
+def admin_delete_user(current_user: User, user_id: int) -> tuple[bool, str | None]:
+    if not current_user.is_admin():
+        return False, "not_admin"
+
+    if current_user.user_id == user_id:
+        return False, "self_change"
+
+    user = get_user_by_id(user_id)
+
+    if user is None:
+        return False, "not_found"
+
+    if user.is_admin():
+        return False, "invalid_change"
+
+    if is_deleted_user(user_id):
+        return False, "deleted_user"
+
+    deleted_password = 'deleted password'
+
+    for attempt in range(1000):
+
+        if attempt == 0:
+            deleted_username = f'deleted{user_id}'
+            deleted_email = f'deleted{user_id}@deleted.com'
+
+            if len(deleted_username) > 16:
+                deleted_username = f'del{user_id}'
+
+        else:
+            deleted_username = f'del{user_id:x}_{attempt}'
+            deleted_email = f'deleted{user_id}_{attempt}@deleted.com'
+
+        existing_user = read_query(
+            '''SELECT user_id FROM users WHERE (username = ? OR email = ?) AND user_id != ?''',
+            (deleted_username, deleted_email, user_id)
+        )
+
+        if existing_user:
+            continue
+
+        try:
+            result = update_query('''UPDATE users SET first_name = 'Deleted', last_name = 'Deleted', email = ?, username = ?, password_hash = ?, is_blocked = TRUE 
+                                     WHERE user_id = ? AND password_hash != ?''',
+                                  (deleted_email, deleted_username, deleted_password, user_id, deleted_password)
+                                  )
+
+            if result == 0:
+                if is_deleted_user(user_id):
+                    return False, "deleted_user"
+
+                return False, "not_found"
+
+            return True, None
+
+        except IntegrityError as error:
+            if error.errno == 1062:
+                continue
+            raise
+
+    return False, "delete_failed"
 
 
 def admin_set_role(current_user: User, user_id: int, role_name: str) -> tuple[bool, str | None]:
@@ -171,11 +283,17 @@ def admin_set_role(current_user: User, user_id: int, role_name: str) -> tuple[bo
     if user is None:
         return False, "not_found"
 
+    if is_deleted_user(user_id):
+        return False, "deleted_user"
+
+    if user.is_blocked and role_name == Role.ADMIN:
+        return False, "blocked_user"
+
     if user.role_name == role_name:
         return True, None
 
     if user.role_name == Role.ADMIN:
-        return False, 'invalid_change'
+        return False, "invalid_change"
 
     result = update_query("""UPDATE users u JOIN roles r ON r.role_name = ? SET u.role_id = r.role_id WHERE u.user_id = ?""",
                           (role_name, user_id)
@@ -193,15 +311,17 @@ def admin_search_users(current_user: User, search: str, limit: int, offset: int)
 
     searching_data = f'%{search}%'
 
-    results = read_query("""SELECT u.user_id, u.username, r.role_name, u.is_blocked, u.first_name, u.last_name, u.email FROM users u
-                    JOIN roles r ON u.role_id = r.role_id
-           WHERE u.username LIKE ? OR u.email LIKE ? OR u.first_name LIKE ? OR u.last_name LIKE ? ORDER BY u.user_id LIMIT ? OFFSET ?""",
+    results = read_query("""SELECT u.user_id, u.username, r.role_name, u.is_blocked, u.first_name, u.last_name, u.email, (u.password_hash = 'deleted password') AS is_deleted FROM users u
+                                JOIN roles r ON u.role_id = r.role_id WHERE u.username LIKE ? OR u.email LIKE ? OR u.first_name LIKE ? OR u.last_name LIKE ?
+                                ORDER BY u.user_id LIMIT ? OFFSET ?""",
                          (searching_data, searching_data, searching_data, searching_data, limit, offset)
                          )
 
     users = []
     for row in results:
-        users.append(UserProfile.from_query_result(*row))
+        user = UserProfile.from_query_result(*row[:-1])
+        user.is_deleted = bool(row[-1])
+        users.append(user)
 
     return users
 

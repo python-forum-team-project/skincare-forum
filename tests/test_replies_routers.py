@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, Mock
 
 from fastapi import HTTPException
 
@@ -10,26 +10,62 @@ from data.models.reply import Reply, ReplyCreate, ReplyUpdate, VoteCreate
 from data.models.user import User
 
 
-def make_user(user_id=4):
-    return User(user_id=user_id, username='test_user', role_name='user', is_blocked=False)
+def make_user(user_id=4, is_blocked=False):
+    return User(user_id=user_id, username='test_user', role_name='user', is_blocked=is_blocked)
 
 
 def make_reply(author_id=4):
     return Reply(reply_id=1, topic_id=1, author_id=author_id, content='A valid reply')
 
 
+def set_topic(mock_service, is_private=False, is_locked=False, member_ids=None):
+    topic = Mock()
+    topic.is_private = is_private
+    topic.is_locked = is_locked
+    topic.author_id = 9
+    mock_service.get_topic.return_value = topic
+    mock_service.get_topic_member_ids.return_value = member_ids or []
+
+
 @patch('routers.api.replies_routers.replies_service')
 class RepliesRouters_Should(unittest.TestCase):
 
     def test_getReplies_returnsRepliesOfTopic(self, mock_service):
+        set_topic(mock_service)
         mock_service.get_by_topic.return_value = [make_reply()]
 
-        result = replies_routers.get_replies(1)
+        result = replies_routers.get_replies(1, None)
 
         self.assertEqual([make_reply()], result)
         mock_service.get_by_topic.assert_called_once_with(1)
 
+    def test_getReplies_raises404_whenTopicIsMissing(self, mock_service):
+        mock_service.get_topic.return_value = None
+
+        with self.assertRaises(HTTPException) as ctx:
+            replies_routers.get_replies(1, None)
+
+        self.assertEqual(404, ctx.exception.status_code)
+
+    def test_getReplies_raises403_whenTopicIsPrivateAndUserNotInvited(self, mock_service):
+        set_topic(mock_service, is_private=True, member_ids=[2])
+
+        with self.assertRaises(HTTPException) as ctx:
+            replies_routers.get_replies(1, make_user(user_id=6))
+
+        self.assertEqual(403, ctx.exception.status_code)
+        mock_service.get_by_topic.assert_not_called()
+
+    def test_getReplies_returnsReplies_whenTopicIsPrivateAndUserInvited(self, mock_service):
+        set_topic(mock_service, is_private=True, member_ids=[6])
+        mock_service.get_by_topic.return_value = [make_reply()]
+
+        result = replies_routers.get_replies(1, make_user(user_id=6))
+
+        self.assertEqual([make_reply()], result)
+
     def test_createReply_setsTopicAndAuthor(self, mock_service):
+        set_topic(mock_service)
         mock_service.create.return_value = make_reply()
 
         result = replies_routers.create_reply(1, ReplyCreate(content='Nice one'), make_user(user_id=4))
@@ -38,6 +74,51 @@ class RepliesRouters_Should(unittest.TestCase):
         self.assertEqual(1, created.topic_id)
         self.assertEqual(4, created.author_id)
         self.assertEqual('Nice one', created.content)
+        self.assertEqual(mock_service.create.return_value, result)
+
+    def test_createReply_raises404_whenTopicIsMissing(self, mock_service):
+        mock_service.get_topic.return_value = None
+
+        with self.assertRaises(HTTPException) as ctx:
+            replies_routers.create_reply(1, ReplyCreate(content='Nice one'), make_user())
+
+        self.assertEqual(404, ctx.exception.status_code)
+        mock_service.create.assert_not_called()
+
+    def test_createReply_raises403_whenTopicIsLocked(self, mock_service):
+        set_topic(mock_service, is_locked=True)
+
+        with self.assertRaises(HTTPException) as ctx:
+            replies_routers.create_reply(1, ReplyCreate(content='Nice one'), make_user())
+
+        self.assertEqual(403, ctx.exception.status_code)
+        mock_service.create.assert_not_called()
+
+    def test_createReply_raises403_whenUserIsBlocked(self, mock_service):
+        set_topic(mock_service)
+
+        with self.assertRaises(HTTPException) as ctx:
+            replies_routers.create_reply(1, ReplyCreate(content='Nice one'), make_user(is_blocked=True))
+
+        self.assertEqual(403, ctx.exception.status_code)
+        mock_service.create.assert_not_called()
+
+    def test_createReply_raises403_whenTopicIsPrivateAndUserNotInvited(self, mock_service):
+        set_topic(mock_service, is_private=True, member_ids=[2])
+
+        with self.assertRaises(HTTPException) as ctx:
+            replies_routers.create_reply(1, ReplyCreate(content='Nice one'), make_user(user_id=6))
+
+        self.assertEqual(403, ctx.exception.status_code)
+        mock_service.create.assert_not_called()
+
+    def test_createReply_createsReply_whenTopicIsPrivateAndUserInvited(self, mock_service):
+        set_topic(mock_service, is_private=True, member_ids=[6])
+        mock_service.create.return_value = make_reply()
+
+        result = replies_routers.create_reply(1, ReplyCreate(content='Nice one'), make_user(user_id=6))
+
+        mock_service.create.assert_called_once()
         self.assertEqual(mock_service.create.return_value, result)
 
     def test_updateReply_updatesReply_whenUserIsAuthor(self, mock_service):
@@ -69,12 +150,35 @@ class RepliesRouters_Should(unittest.TestCase):
     @patch('routers.api.replies_routers.votes_service')
     def test_voteReply_savesVoteAndReturnsCounts(self, mock_votes, mock_service):
         mock_service.get_by_id.return_value = make_reply()
+        set_topic(mock_service)
         mock_votes.count_votes.return_value = {'likes': 1, 'dislikes': 0}
 
-        result = replies_routers.vote_reply(1, VoteCreate(vote=1), make_user(user_id=4))
+        result = replies_routers.vote_reply(1, VoteCreate(vote=1), make_user(user_id=5))
 
-        mock_votes.vote.assert_called_once_with(4, 1, 1)
+        mock_votes.vote.assert_called_once_with(5, 1, 1)
         self.assertEqual({'likes': 1, 'dislikes': 0}, result)
+
+    @patch('routers.api.replies_routers.votes_service')
+    def test_voteReply_raises403_whenVotingOnOwnReply(self, mock_votes, mock_service):
+        mock_service.get_by_id.return_value = make_reply(author_id=4)
+        set_topic(mock_service)
+
+        with self.assertRaises(HTTPException) as ctx:
+            replies_routers.vote_reply(1, VoteCreate(vote=1), make_user(user_id=4))
+
+        self.assertEqual(403, ctx.exception.status_code)
+        mock_votes.vote.assert_not_called()
+
+    @patch('routers.api.replies_routers.votes_service')
+    def test_voteReply_raises403_whenTopicIsPrivateAndUserNotInvited(self, mock_votes, mock_service):
+        mock_service.get_by_id.return_value = make_reply(author_id=4)
+        set_topic(mock_service, is_private=True, member_ids=[2])
+
+        with self.assertRaises(HTTPException) as ctx:
+            replies_routers.vote_reply(1, VoteCreate(vote=1), make_user(user_id=6))
+
+        self.assertEqual(403, ctx.exception.status_code)
+        mock_votes.vote.assert_not_called()
 
     @patch('routers.api.replies_routers.votes_service')
     def test_deleteVote_removesVote_whenVoteExists(self, mock_votes, mock_service):

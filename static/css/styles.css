@@ -297,6 +297,7 @@ footer p:first-child {
 }
 
 .admin-table {
+    margin-bottom: 16px;
     overflow-x: auto;
     border: 1px solid #e0d6df;
     border-radius: 8px;
@@ -326,8 +327,41 @@ footer p:first-child {
     color: #59436b;
 }
 
+.admin-table td {
+    overflow-wrap: anywhere;
+}
+
+.admin-table tbody tr:last-child td {
+    border-bottom: 0;
+}
+
+.admin-actions {
+    min-width: 240px;
+}
+
+.admin-actions form {
+    display: inline-block;
+    margin: 0;
+}
+
+.admin-actions .admin-role {
+    display: block;
+    margin-bottom: 8px;
+}
+
+.admin-role label {
+    display: block;
+    margin-bottom: 5px;
+    font-size: 14px;
+    font-weight: bold;
+}
+
+.admin-role select, .admin-role button {
+    vertical-align: middle;
+}
+
 .admin-table select {
-    padding: 8px;
+    padding: 6px 8px;
     border: 1px solid #bcb4c1;
     border-radius: 5px;
     background-color: #ffffff;
@@ -336,30 +370,16 @@ footer p:first-child {
 }
 
 .admin-table button {
-    margin: 3px 0;
     padding: 6px 10px;
     white-space: nowrap;
 }
 
-.admin-table .admin-block {
-    border-color: #914343;
-    background-color: #914343;
+.status-active {
+    color: #315c43;
+    font-weight: bold;
 }
 
-.admin-table .admin-block:hover {
-    background-color: #733333;
-}
-
-.admin-table .admin-unblock {
-    border-color: #3d6457;
-    background-color: #3d6457;
-}
-
-.admin-table .admin-unblock:hover {
-    background-color: #2d4c41;
-}
-
-.admin-table select:focus-visible, .admin-table:focus-visible {
+.admin-table:focus-visible {
     outline: 3px solid #668d7f;
     outline-offset: 3px;
 }

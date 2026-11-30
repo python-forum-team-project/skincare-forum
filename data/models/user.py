@@ -49,6 +49,7 @@ class UserProfile(User):
     first_name: str = Field(min_length=2, max_length=32)
     last_name: str = Field(min_length=2, max_length=32)
     email: EmailStr
+    is_deleted: bool = False
 
     @classmethod
     def from_query_result(cls, user_id, username, role_name, is_blocked, first_name, last_name, email):
