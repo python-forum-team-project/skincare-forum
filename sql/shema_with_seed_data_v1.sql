@@ -115,7 +115,7 @@ INSERT INTO `topics` (topic_id, author_id, title, content, is_private)
 VALUES
   (1, 2, 'Which are the best 2026 advent calendars?', 'Hi guys, please recommend the best advent calendar this year, I want a mix of skincare and makeup with a variety of brands.', FALSE),
   (2, 1, 'Best LED masks for anti-age?', 'I am in the market for a new LED mask, I am 34 with combo skin, currently looking into the DDG one, please share your recommendations.', FALSE),
-  (3, 3, 'Tretinoin side effects', 'I have ve just started tretinoin, I am on week 2 but my skin started peeling, is this normal?', FALSE),
+  (3, 3, 'Tretinoin side effects', 'I have just started tretinoin, I am on week 2 but my skin started peeling, is this normal?', FALSE),
   (4, 4, 'Number one eye cream', 'Hi group, can you please share your number one eye cream, I am in the market for one that will hide my undereye bags and fine lines.', FALSE),
   (5, 4, 'European SPF protection', 'Hi group, I am going on a trip to Europe in two weeks and I want to get a hold of great SPF I cannot get in the States, please give me your best ones!', TRUE);
   
@@ -129,7 +129,7 @@ VALUES
   (4, 3, 4, 'How often are you using tret? Did you start with sandwich method?'),
   (5, 4, 2, 'The AOS one is really good.'),
   (6, 2, 6, 'I use the Omnilux and am quite happy with the results.'),
-  (7, 2, 3, 'Currently using CurrentBody 2, it is shown tremendous results with my collagen production.'),
+  (7, 2, 3, 'Currently using CurrentBody 2, it has shown tremendous results with my collagen production.'),
   (8, 1, 4, 'Lookfantastic is great value for money, and their beauty chest too.'),
   (9, 4, 3, 'I do not believe eye cream is necessary, it is just moisturizer for your eyes.'),
   (10, 1, 5, 'Did you see the SKIMS one? She is having a laugh!'),
