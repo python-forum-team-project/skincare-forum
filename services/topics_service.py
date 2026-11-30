@@ -1,39 +1,49 @@
-from data.models.topics import TopicResponse, TopicCreate, Topic, TopicUpdate, TopicLock
+from data.models.topics import TopicResponse, TopicCreate, Topic, TopicUpdate, TopicLock, TopicListItem
 from data.models.user import User
 from data.models.reply import Reply
 from data.database import read_query, insert_query, update_query
 from common import permissions, errors
+from typing import Literal
+from fastapi import Query
 
 
 #GET
-def get_topic_by_id(id: int):
+def get_topic_by_id(id: int, user: User | None):
+    topic_model = _get_topic_model(id)
+    if not topic_model:
+        return errors.TOPIC_NOT_FOUND
+
+    member_ids = _get_topic_member_ids(id)
+    if not permissions.can_view_topic(user, topic_model, member_ids):
+        if user is None:
+            return errors.LOGIN_REQUIRED
+        return errors.CANNOT_VIEW_TOPIC
+
     topic = read_query('''
-    SELECT 
+    SELECT
         t.topic_id,
         u.username AS `author`,
         t.title,
         t.content,
         t.created_at,
-        t.is_locked
+        t.is_locked,
+        t.is_private
     FROM topics AS t
     JOIN users AS u ON t.author_id = u.user_id
     WHERE t.topic_id = ?
-    ''', (id,))
-
-    if not topic:
-        return errors.TOPIC_NOT_FOUND
+    ''', (id,)) #трябва да го направим да е юзърнейма а не айдито
 
     topic_replies = read_query('''
-    SELECT 
-        r.reply_id, 
-        r.topic_id, 
+    SELECT
+        r.reply_id,
+        r.topic_id,
         r.author_id,
         r.content,
         r.created_at
     FROM replies AS r
     WHERE r.topic_id = ?
     ORDER BY r.created_at
-    ''', (id,)) #после ще променим author_id на username
+    ''', (id,))
 
     all_topic_replies = [Reply.from_query_result(*row) for row in topic_replies]
 
@@ -115,6 +125,66 @@ def set_topic_lock(topic_id: int, is_locked, user: User):
 
 
 
+SORT_OPTIONS = {
+    'newest':  't.created_at DESC, t.topic_id DESC',
+    'oldest':  't.created_at ASC, t.topic_id ASC',
+    'replies': 'reply_count DESC, t.topic_id DESC',
+}
+
+
+def get_all_topics(search=None, sort='newest', page=1, limit=10, user=None):
+
+    where = []
+    params = []
+
+    if search:
+        where.append('(t.title LIKE ? OR t.content LIKE ?)')
+        params.extend([f'%{search}%', f'%{search}%'])
+
+    if user is None:
+        where.append('t.is_private = FALSE')
+    elif not user.is_admin():
+        where.append('''(t.is_private = FALSE
+                         OR t.author_id = ?
+                         OR t.topic_id IN (SELECT tm.topic_id
+                                           FROM topic_members AS tm
+                                           WHERE tm.user_id = ?))''')
+        params.extend([user.user_id, user.user_id])
+
+
+    where_sql = ('WHERE ' + ' AND '.join(where)) if where else ''
+    order_sql = SORT_OPTIONS[sort]
+
+    offset = (page - 1) * limit
+    params.extend([limit, offset])
+
+
+
+    all_topics = read_query(f'''
+    SELECT 
+        t.topic_id,
+        u.username as author,
+        t.title,
+        t.created_at,
+        t.is_locked,
+        t.is_private,
+        COUNT(r.reply_id) AS reply_count
+    FROM topics as t
+    JOIN users AS u ON u.user_id = t.author_id
+    LEFT JOIN replies AS r ON r.topic_id = t.topic_id
+    {where_sql}
+    GROUP BY t.topic_id
+    ORDER BY {order_sql}
+    LIMIT ? OFFSET ?
+    ''', tuple(params))
+
+    return [TopicListItem.from_query_results(*row) for row in all_topics]
+
+
+
+
+
+
 
 def get_topics_count() -> int:
     result = read_query("SELECT COUNT(*) FROM topics")
@@ -127,3 +197,13 @@ def _get_topic_model(topic_id: int) -> Topic | None:
         SELECT topic_id, author_id, title, content, is_private, is_locked
         FROM topics WHERE topic_id = ?''', (topic_id,))
     return next((Topic.from_query_result(*row) for row in rows), None)
+
+
+def _get_topic_member_ids(topic_id: int) -> list[int]:
+    rows = read_query('''
+        SELECT user_id
+        FROM topic_members
+        WHERE topic_id = ?
+    ''', (topic_id,))
+
+    return [row[0] for row in rows]

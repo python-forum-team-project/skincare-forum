@@ -1,20 +1,26 @@
-from fastapi import APIRouter, HTTPException, status, Depends
+from fastapi import APIRouter, HTTPException, status, Depends, Query
 from services import topics_service
-from data.models.topics import TopicCreate, TopicUpdate, TopicLock
+from data.models.topics import TopicCreate, TopicUpdate, TopicLock, TopicListItem
 from data.models.user import User
 from common import errors, auth
+from typing import Literal
 
 topics_router = APIRouter(prefix='/topics', tags=['Topics'])
 
 
 @topics_router.get('/{topic_id}')
-def get_topic_by_id(id: int):
-    topic = topics_service.get_topic_by_id(id)
+def get_topic_by_id(id: int, user: User | None = Depends(auth.get_viewer)):
+    result = topics_service.get_topic_by_id(id, user)
 
-    if topic is errors.TOPIC_NOT_FOUND:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f'Topic with ID: ({id}) was not found!')
+    if result == errors.TOPIC_NOT_FOUND:
+        raise HTTPException(status_code=404, detail=f'Topic with ID: ({id}) was not found!')
+    if result == errors.LOGIN_REQUIRED:
+        raise HTTPException(status_code=401, detail='Log in to view this topic')
+    if result == errors.CANNOT_VIEW_TOPIC:
+        raise HTTPException(status_code=403, detail='This topic is private')
 
-    return topic
+
+    return result
 
 
 @topics_router.post('', status_code=status.HTTP_201_CREATED)
@@ -61,5 +67,19 @@ def set_topic_lock(topic_id: int, lock: TopicLock, user: User = Depends(auth.get
 
     if result == errors.CANNOT_LOCK_TOPIC:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail='Only admins can lock/unlock topics')
+
+    return result
+
+
+@topics_router.get('', response_model=list[TopicListItem])
+def get_all_topics(
+    search: str | None = None,
+    sort: Literal['newest', 'oldest', 'replies'] = 'newest',
+    page: int = Query(1, ge=1),
+    limit: int = Query(10, ge=1, le=100),
+    user: User | None = Depends(auth.get_viewer)
+
+):
+    result = topics_service.get_all_topics(search=search, sort=sort, page=page, limit=limit, user=user)
 
     return result
