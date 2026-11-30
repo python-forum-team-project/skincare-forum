@@ -1,5 +1,6 @@
 from data.database import read_query, insert_query, update_query
 from data.models.reply import Reply
+from data.models.topics import Topic
 
 _DATA_REPLY = 'reply_id, topic_id, author_id, content, created_at'
 
@@ -81,3 +82,23 @@ def belongs_to_topic(reply_id, topic_id):
            '''
     data = read_query(sql, (reply_id, topic_id))
     return any(data)
+
+def get_topic(topic_id):
+    sql = '''
+    SELECT topic_id, author_id, title, content, is_private, is_locked
+    FROM topics
+    WHERE topic_id = ?
+    '''
+    data = read_query(sql, (topic_id,))
+    return next((Topic.from_query_result(*row) for row in data), None)
+
+def get_topic_member_ids(topic_id):
+    sql = '''
+    SELECT user_id
+    FROM topic_members
+    WHERE topic_id = ?
+    '''
+    data = read_query(sql, (topic_id,))
+    return [row[0] for row in data]
+    
+    
