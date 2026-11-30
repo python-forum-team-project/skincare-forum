@@ -188,16 +188,19 @@ class UpdateUserProfile_Should(unittest.TestCase):
 
 
 @patch('services.users_service.update_query')
+@patch('services.users_service.read_query', return_value=[])
 class SelfDeleteUser_Should(unittest.TestCase):
 
-    def test_deactivatesCurrentUser_whenAccountIsActive(self, mock_update):
+    def test_anonymizesCurrentUser_whenAccountIsActive(self, mock_read, mock_update):
         mock_update.return_value = 1
 
         self.assertTrue(users_service.self_delete_user(make_user()))
-        self.assertEqual((4,), mock_update.call_args[0][1])
-        self.assertIn('SET is_blocked = TRUE', mock_update.call_args[0][0])
+        self.assertEqual(('deleted4', 'deleted4@deleted.com', 4), mock_read.call_args[0][1])
+        self.assertEqual(('deleted4', 'deleted4@deleted.com', 'deleted password', 4),
+                         mock_update.call_args[0][1])
+        self.assertIn('is_blocked = TRUE', mock_update.call_args[0][0])
 
-    def test_returnsFalse_whenNoAccountIsChanged(self, mock_update):
+    def test_returnsFalse_whenNoAccountIsChanged(self, mock_read, mock_update):
         mock_update.return_value = 0
 
         self.assertFalse(users_service.self_delete_user(make_user()))
@@ -206,6 +209,11 @@ class SelfDeleteUser_Should(unittest.TestCase):
 @patch('services.users_service.update_query')
 @patch('services.users_service.get_user_by_id')
 class AdminSetBlocked_Should(unittest.TestCase):
+
+    def setUp(self):
+        read_patch = patch('services.users_service.read_query', return_value=[('hashed-password',)])
+        read_patch.start()
+        self.addCleanup(read_patch.stop)
 
     def test_returnsNotAdmin_whenUserIsNotAdmin(self, mock_get, mock_update):
         self.assertEqual((False, 'not_admin'), users_service.admin_set_blocked(make_user(), 7, True))
@@ -228,14 +236,14 @@ class AdminSetBlocked_Should(unittest.TestCase):
         mock_update.return_value = 1
 
         self.assertEqual((True, None), users_service.admin_set_blocked(make_user(role='admin'), 7, True))
-        self.assertEqual((True, 7), mock_update.call_args[0][1])
+        self.assertEqual((True, 7, 'deleted password'), mock_update.call_args[0][1])
 
     def test_unblocksUser_whenUserIsBlocked(self, mock_get, mock_update):
         mock_get.return_value = make_user(user_id=7, is_blocked=True)
         mock_update.return_value = 1
 
         self.assertEqual((True, None), users_service.admin_set_blocked(make_user(role='admin'), 7, False))
-        self.assertEqual((False, 7), mock_update.call_args[0][1])
+        self.assertEqual((False, 7, 'deleted password'), mock_update.call_args[0][1])
 
     def test_doesNotUpdate_whenStatusIsAlreadyTheSame(self, mock_get, mock_update):
         mock_get.return_value = make_user(user_id=7, is_blocked=True)
@@ -253,6 +261,11 @@ class AdminSetBlocked_Should(unittest.TestCase):
 @patch('services.users_service.update_query')
 @patch('services.users_service.get_user_by_id')
 class AdminSetRole_Should(unittest.TestCase):
+
+    def setUp(self):
+        read_patch = patch('services.users_service.read_query', return_value=[('hashed-password',)])
+        read_patch.start()
+        self.addCleanup(read_patch.stop)
 
     def test_returnsNotAdmin_whenUserIsNotAdmin(self, mock_get, mock_update):
         self.assertEqual((False, 'not_admin'), users_service.admin_set_role(make_user(), 7, 'moderator'))
@@ -322,7 +335,7 @@ class AdminSearchUsers_Should(unittest.TestCase):
         mock_read.assert_not_called()
 
     def test_returnsProfiles_whenUsersAreFound(self, mock_read):
-        mock_read.return_value = [PROFILE_ROW]
+        mock_read.return_value = [(*PROFILE_ROW, 0)]
 
         result = users_service.admin_search_users(make_user(role='admin'), 'Test', 10, 20)
 

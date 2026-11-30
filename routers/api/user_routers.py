@@ -1,6 +1,6 @@
 from fastapi import APIRouter, HTTPException, Depends, Query
 from data.models.user import User, UserProfile, UserUpdate, UserCreate, BlockUpdate, RoleUpdate, LoginData
-from services.users_service import register, login, get_user_profile, update_user_profile, self_delete_user, admin_search_users, admin_set_blocked, admin_set_role
+from services.users_service import register, login, get_user_profile, update_user_profile, self_delete_user, admin_search_users, admin_set_blocked, admin_set_role, admin_delete_user
 from services.auth_service import create_token
 from common.auth import get_current_user, get_current_admin
 from common.errors import EXISTING_USERNAME_OR_EMAIL
@@ -93,74 +93,128 @@ def admin_search(search: str, limit: int = Query(20, ge=1, le=100), offset: int 
     return result
 
 
-@user_router.patch('/{user_id}/block', status_code=200)
-def admin_block_user(user_id: int, data: BlockUpdate, current_user: User = Depends(get_current_admin)) -> dict:
-    result = admin_set_blocked(current_user, user_id, data.is_blocked)
+@user_router.delete('/{user_id}', status_code=200)
+def admin_delete(user_id: int, current_user: User = Depends(get_current_admin)) -> dict:
+    success, error = admin_delete_user(current_user, user_id)
 
-    if result[0] == False:
-        if result[1] == 'not_admin':
+    if not success:
+        if error == 'not_admin':
             raise HTTPException(
                 status_code=403,
                 detail='Admin access required'
             )
-        elif result[1] == 'self_change':
+        elif error == 'self_change':
             raise HTTPException(
                 status_code=403,
-                detail='Can not change your status'
+                detail='Cannot delete your own account'
             )
-        elif result[1] == 'not_found':
+        elif error == 'not_found':
             raise HTTPException(
                 status_code=404,
                 detail='User not found'
             )
-        elif result[1] == 'deleted_user':
+        elif error == 'deleted_user':
             raise HTTPException(
-                status_code=403,
-                detail='Deleted accounts cannot be restored'
+                status_code=409,
+                detail='User account is already deleted'
             )
-        elif result[1] == 'invalid_change':
+        elif error == 'invalid_change':
             raise HTTPException(
                 status_code=403,
                 detail='Cannot delete an administrator'
             )
+        else:
+            raise HTTPException(
+                status_code=400,
+                detail='Could not delete user account'
+            )
 
-    return {"message": "User status updated successfully"}
+    return {"message": "User deleted successfully"}
 
 
-@user_router.patch('/{user_id}/role', status_code=200)
-def admin_change_role(user_id: int, data: RoleUpdate, current_user: User = Depends(get_current_admin)) -> dict:
-    result = admin_set_role(current_user, user_id, data.role_name)
+@user_router.patch('/{user_id}/block', status_code=200)
+def admin_block_user(user_id: int, data: BlockUpdate, current_user: User = Depends(get_current_admin)) -> dict:
+    success, error = admin_set_blocked(current_user, user_id, data.is_blocked)
 
-    if result[0] == False:
-        if result[1] == 'not_admin':
+    if not success:
+        if error == 'not_admin':
             raise HTTPException(
                 status_code=403,
                 detail='Admin access required'
             )
-        elif result[1] == 'self_change':
+        elif error == 'self_change':
             raise HTTPException(
                 status_code=403,
-                detail='Can not change your role'
+                detail='Cannot change your own status'
             )
-        elif result[1] == 'not_found':
+        elif error == 'not_found':
             raise HTTPException(
                 status_code=404,
                 detail='User not found'
             )
-        elif result[1] == 'invalid_role':
+        elif error == 'deleted_user':
+            raise HTTPException(
+                status_code=403,
+                detail='Cannot change the status of a deleted user'
+            )
+        elif error == 'invalid_change':
+            raise HTTPException(
+                status_code=403,
+                detail='Cannot block or unblock an administrator'
+            )
+        else:
+            raise HTTPException(
+                status_code=400,
+                detail='Could not update user status'
+            )
+
+    return {'message': 'User blocked successfully' if data.is_blocked else 'User unblocked successfully'}
+
+
+@user_router.patch('/{user_id}/role', status_code=200)
+def admin_change_role(user_id: int, data: RoleUpdate, current_user: User = Depends(get_current_admin)) -> dict:
+    success, error = admin_set_role(current_user, user_id, data.role_name)
+
+    if not success:
+        if error == 'not_admin':
+            raise HTTPException(
+                status_code=403,
+                detail='Admin access required'
+            )
+        elif error == 'self_change':
+            raise HTTPException(
+                status_code=403,
+                detail='Cannot change your own role'
+            )
+        elif error == 'not_found':
+            raise HTTPException(
+                status_code=404,
+                detail='User not found'
+            )
+        elif error == 'invalid_role':
             raise HTTPException(
                 status_code=422,
                 detail='Invalid role'
             )
-        elif result[1] == 'invalid_change':
+        elif error == 'invalid_change':
             raise HTTPException(
                 status_code=403,
-                detail='Can not demote Admin'
+                detail='Cannot demote an administrator'
             )
-        elif result[1] == 'deleted_user':
+        elif error == 'deleted_user':
             raise HTTPException(
                 status_code=403,
                 detail='Cannot change the role of a deleted user'
+            )
+        elif error == 'blocked_user':
+            raise HTTPException(
+                status_code=403,
+                detail='Cannot promote a blocked user to administrator'
+            )
+        else:
+            raise HTTPException(
+                status_code=400,
+                detail='Could not update user role'
             )
 
     return {"message": "User role updated successfully"}

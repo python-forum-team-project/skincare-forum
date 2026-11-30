@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Request, Query, HTTPException
 from fastapi.templating import Jinja2Templates
 from fastapi.responses import HTMLResponse, RedirectResponse
-from services.users_service import register, login, get_user_profile, self_delete_user, update_user_profile, admin_search_users, admin_set_blocked, admin_set_role
+from services.users_service import register, login, get_user_profile, self_delete_user, update_user_profile, admin_search_users, admin_set_blocked, admin_set_role, admin_delete_user
 from data.models.user import UserCreate, LoginData, UserUpdate
 from fastapi import Form
 from pydantic import ValidationError
@@ -192,6 +192,51 @@ def admin_search(request: Request, search: str = '', limit: int = Query(20, ge=1
                                       context={'error': error_message, 'message': message, 'current_user': current_user, 'result': result, 'search': search, 'limit': limit, 'offset': offset})
 
 
+@web_user_router.post('/admin/users/{user_id}/delete')
+def admin_delete(request: Request, user_id: int, csrf_token: str = Form(...)):
+    verify_csrf(request, csrf_token)
+
+    current_user = get_web_current_user(request)
+
+    if current_user is None:
+        return RedirectResponse(url='/login', status_code=303)
+
+    if not current_user.is_admin():
+        raise HTTPException(
+            status_code=403,
+            detail='Admin access required'
+        )
+
+    success, error = admin_delete_user(current_user, user_id)
+
+    if not success:
+        if error == 'not_admin':
+            raise HTTPException(
+                status_code=403,
+                detail='Admin access required'
+            )
+
+        elif error == 'self_change':
+            request.session['error_message'] = 'Cannot delete your own account'
+
+        elif error == 'not_found':
+            request.session['error_message'] = 'User not found'
+
+        elif error == 'deleted_user':
+            request.session['error_message'] = 'User account is already deleted'
+
+        elif error == 'invalid_change':
+            request.session['error_message'] = 'Cannot delete an administrator'
+
+        else:
+            request.session['error_message'] = 'Could not delete user account'
+
+    else:
+        request.session['success_message'] = 'User deleted successfully'
+
+    return RedirectResponse(url='/admin/users', status_code=303)
+
+
 @web_user_router.post('/admin/users/{user_id}/block')
 def admin_block(request: Request, user_id: int, is_blocked: bool = Form(...), csrf_token: str = Form(...)):
     verify_csrf(request, csrf_token)
@@ -223,17 +268,16 @@ def admin_block(request: Request, user_id: int, is_blocked: bool = Form(...), cs
             request.session['error_message'] = 'User not found'
 
         elif error == 'deleted_user':
-            request.session['error_message'] = 'Deleted accounts cannot be restored'
+            request.session['error_message'] = 'Cannot change the status of a deleted user'
 
         elif error == 'invalid_change':
-            request.session['error_message'] = 'Cannot delete an administrator'
+            request.session['error_message'] = 'Cannot block or unblock an administrator'
 
         else:
             request.session['error_message'] = 'Could not update user status'
 
-        return RedirectResponse(url='/admin/users', status_code=303)
-
-    request.session['success_message'] = ('User blocked successfully' if is_blocked else 'User unblocked successfully')
+    else:
+        request.session['success_message'] = ('User blocked successfully' if is_blocked else 'User unblocked successfully')
 
     return RedirectResponse(url='/admin/users', status_code=303)
 
@@ -276,6 +320,9 @@ def admin_role_update(request: Request, user_id: int, role_name: str = Form(...)
 
         elif error == 'deleted_user':
             request.session['error_message'] = 'Cannot change the role of a deleted user'
+
+        elif error == 'blocked_user':
+            request.session['error_message'] = 'Cannot promote a blocked user to administrator'
 
         else:
             request.session['error_message'] = 'Could not update user role'

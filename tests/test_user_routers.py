@@ -131,13 +131,13 @@ class AdminSearch_Should(unittest.TestCase):
 @patch('routers.api.user_routers.admin_set_blocked')
 class AdminBlockUser_Should(unittest.TestCase):
 
-    def test_returnsSuccess_whenStatusIsUpdated(self, mock_block):
+    def test_returnsSuccess_whenUserIsBlocked(self, mock_block):
         mock_block.return_value = (True, None)
         admin = make_user(role='admin')
 
         result = user_routers.admin_block_user(7, BlockUpdate(is_blocked=True), admin)
 
-        self.assertEqual({'message': 'User status updated successfully'}, result)
+        self.assertEqual({'message': 'User blocked successfully'}, result)
         mock_block.assert_called_once_with(admin, 7, True)
 
     def test_raises403_whenUserIsNotAdmin(self, mock_block):
