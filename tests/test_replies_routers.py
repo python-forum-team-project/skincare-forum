@@ -71,11 +71,22 @@ class RepliesRouters_Should(unittest.TestCase):
         mock_service.get_by_id.return_value = make_reply()
         mock_votes.count_votes.return_value = {'likes': 1, 'dislikes': 0}
 
-        result = replies_routers.vote_reply(1, VoteCreate(vote=1), make_user(user_id=4))
+        result = replies_routers.vote_reply(1, VoteCreate(vote=1), make_user(user_id=5))
 
-        mock_votes.vote.assert_called_once_with(4, 1, 1)
+        mock_votes.vote.assert_called_once_with(5, 1, 1)
         self.assertEqual({'likes': 1, 'dislikes': 0}, result)
+        
+    @patch('routers.api.replies_routers.votes_service')
+    def test_voteReply_raises403_whenVotingOnOwnReply(self, mock_votes, mock_service):
+        mock_service.get_by_id.return_value = make_reply(author_id=4)
 
+        with self.assertRaises(HTTPException) as ctx:
+            replies_routers.vote_reply(1, VoteCreate(vote=1), make_user(user_id=4))
+
+        self.assertEqual(403, ctx.exception.status_code)
+        mock_votes.vote.assert_not_called()
+        
+        
     @patch('routers.api.replies_routers.votes_service')
     def test_deleteVote_removesVote_whenVoteExists(self, mock_votes, mock_service):
         mock_service.get_by_id.return_value = make_reply()

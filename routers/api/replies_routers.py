@@ -48,9 +48,12 @@ def get_votes(reply_id: int):
     _reply_or_404(reply_id)
     return votes_service.count_votes(reply_id)
 
-@replies_router.put('/replies/{reply_id}/vote')
-def vote_reply(reply_id: int, body: VoteCreate, user: User = Depends(auth.get_current_user)):
-    _reply_or_404(reply_id)
+@replies_router.put('/replies/{reply_id}/votes')
+def vote_reply(reply_id : int, body: VoteCreate, user: User = Depends(auth.get_current_user)):
+    reply = _reply_or_404(reply_id)
+    
+    if reply.author_id == user.user_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail = 'You cannot vote for your own reply!')
     votes_service.vote(user.user_id, reply_id, body.vote)
     return votes_service.count_votes(reply_id)
 
