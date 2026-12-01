@@ -253,6 +253,24 @@ class WebProfile_Should(unittest.TestCase):
         self.assertEqual('/profile', response.headers['location'])
         self.assertNotIn('set-cookie', response.headers)
 
+    @patch('routers.web.web_user_routers.self_delete_user', return_value=False)
+    @patch('routers.web.web_user_routers.login')
+    def test_showsDeactivationError_onceOnOwnerProfile(self, mock_login, mock_delete):
+        owner = make_user(role='owner')
+        self.mock_user.return_value = owner
+        mock_login.return_value = owner
+
+        response = web_user_routers.delete_user(self.request, 'test_user', 'password123', 'test-csrf')
+        web_user_routers.user_profile(self.request)
+
+        self.assertEqual(303, response.status_code)
+        self.assertEqual('/profile', response.headers['location'])
+        self.assertNotIn('set-cookie', response.headers)
+        mock_delete.assert_called_once_with(owner)
+        context = self.mock_template.call_args.kwargs['context']
+        self.assertEqual('Account could not be deactivated', context['error'])
+        self.assertNotIn('delete_error_message', self.request.session)
+
     @patch('routers.web.web_user_routers.self_delete_user')
     def test_rejectsInvalidCsrf_beforeDeletingProfile(self, mock_delete):
         with self.assertRaises(HTTPException) as error:
@@ -381,12 +399,12 @@ class WebAdmin_Should(unittest.TestCase):
         response = web_user_routers.admin_role_update(self.request, 7, 'user', 'test-csrf')
 
         self.assertEqual('/admin/users', response.headers['location'])
-        self.assertEqual('Cannot demote an administrator', self.request.session['error_message'])
+        self.assertEqual('You do not have permission to perform this role change', self.request.session['error_message'])
         self.assertNotIn('success_message', self.request.session)
 
     @patch('routers.web.web_user_routers.admin_set_role', return_value=(False, 'invalid_role'))
     def test_storesErrorMessage_whenRoleIsInvalid(self, mock_role):
-        response = web_user_routers.admin_role_update(self.request, 7, 'owner', 'test-csrf')
+        response = web_user_routers.admin_role_update(self.request, 7, 'unknown', 'test-csrf')
 
         self.assertEqual(303, response.status_code)
         self.assertEqual('/admin/users', response.headers['location'])
@@ -399,3 +417,25 @@ class WebAdmin_Should(unittest.TestCase):
 
         self.assertEqual(403, error.exception.status_code)
         mock_role.assert_not_called()
+
+    @patch('routers.web.web_user_routers.admin_set_role', return_value=(True, None))
+    def test_storesSuccessMessage_whenOwnerAssignsOwnerRole(self, mock_role):
+        owner = make_user(role='owner')
+        self.mock_user.return_value = owner
+
+        response = web_user_routers.admin_role_update(self.request, 7, 'owner', 'test-csrf')
+
+        self.assertEqual('/admin/users', response.headers['location'])
+        self.assertEqual('User role updated successfully', self.request.session['success_message'])
+        mock_role.assert_called_once_with(owner, 7, 'owner')
+
+    @patch('routers.web.web_user_routers.admin_delete_user', return_value=(True, None))
+    def test_storesSuccessMessage_whenOwnerDeletesUser(self, mock_delete):
+        owner = make_user(role='owner')
+        self.mock_user.return_value = owner
+
+        response = web_user_routers.admin_delete(self.request, 7, 'test-csrf')
+
+        self.assertEqual('/admin/users', response.headers['location'])
+        self.assertEqual('User deleted successfully', self.request.session['success_message'])
+        mock_delete.assert_called_once_with(owner, 7)

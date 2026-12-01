@@ -121,7 +121,7 @@ def admin_delete(user_id: int, current_user: User = Depends(get_current_admin)) 
         elif error == 'invalid_change':
             raise HTTPException(
                 status_code=403,
-                detail='Cannot delete an administrator'
+                detail='Cannot delete an Admin or Owner'
             )
         else:
             raise HTTPException(
@@ -160,7 +160,7 @@ def admin_block_user(user_id: int, data: BlockUpdate, current_user: User = Depen
         elif error == 'invalid_change':
             raise HTTPException(
                 status_code=403,
-                detail='Cannot block or unblock an administrator'
+                detail='Cannot block or unblock an Admin or Owner'
             )
         else:
             raise HTTPException(
@@ -199,7 +199,7 @@ def admin_change_role(user_id: int, data: RoleUpdate, current_user: User = Depen
         elif error == 'invalid_change':
             raise HTTPException(
                 status_code=403,
-                detail='Cannot demote an administrator'
+                detail='You do not have permission to perform this role change'
             )
         elif error == 'deleted_user':
             raise HTTPException(
@@ -209,7 +209,7 @@ def admin_change_role(user_id: int, data: RoleUpdate, current_user: User = Depen
         elif error == 'blocked_user':
             raise HTTPException(
                 status_code=403,
-                detail='Cannot promote a blocked user to administrator'
+                detail='Cannot change the role of a blocked user'
             )
         else:
             raise HTTPException(

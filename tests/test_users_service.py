@@ -131,6 +131,23 @@ class Login_Should(unittest.TestCase):
         self.assertIsNone(result)
         mock_verify.assert_not_called()
 
+    def test_returnsOwner_whenCredentialsAreValid(self, mock_read, mock_verify):
+        mock_read.return_value = [(4, 'test_user', 'owner', False, 'hashed-password')]
+        mock_verify.return_value = True
+
+        result = users_service.login(LoginData(username='test_user', password='password123'))
+
+        self.assertEqual(make_user(role='owner'), result)
+        mock_verify.assert_called_once_with('password123', 'hashed-password')
+
+    def test_returnsNone_whenOwnerIsDeleted(self, mock_read, mock_verify):
+        mock_read.return_value = [(4, 'deleted4', 'owner', True, 'deleted password')]
+
+        result = users_service.login(LoginData(username='deleted4', password='password123'))
+
+        self.assertIsNone(result)
+        mock_verify.assert_not_called()
+
 
 @patch('services.users_service.update_query')
 @patch('services.users_service.get_user_by_id')
@@ -187,6 +204,26 @@ class UpdateUserProfile_Should(unittest.TestCase):
             users_service.update_user_profile(make_user(), UserUpdate(first_name='New'))
 
 
+@patch('services.users_service.read_query')
+class IsDeletedUser_Should(unittest.TestCase):
+
+    def test_returnsTrue_whenPasswordMarksDeletedAccount(self, mock_read):
+        mock_read.return_value = [('deleted password',)]
+
+        self.assertTrue(users_service.is_deleted_user(7))
+        self.assertEqual((7,), mock_read.call_args[0][1])
+
+    def test_returnsFalse_whenAccountHasHashedPassword(self, mock_read):
+        mock_read.return_value = [('hashed-password',)]
+
+        self.assertFalse(users_service.is_deleted_user(7))
+
+    def test_returnsFalse_whenUserDoesNotExist(self, mock_read):
+        mock_read.return_value = []
+
+        self.assertFalse(users_service.is_deleted_user(99))
+
+
 @patch('services.users_service.update_query')
 @patch('services.users_service.read_query', return_value=[])
 class SelfDeleteUser_Should(unittest.TestCase):
@@ -204,6 +241,26 @@ class SelfDeleteUser_Should(unittest.TestCase):
         mock_update.return_value = 0
 
         self.assertFalse(users_service.self_delete_user(make_user()))
+
+    def test_doesNotDeleteLastActiveOwner_whenOtherOwnersAreBlockedOrDeleted(self, mock_read, mock_update):
+        mock_read.return_value = [(1,)]
+
+        self.assertFalse(users_service.self_delete_user(make_user(role='owner')))
+        mock_read.assert_called_once()
+        sql, params = mock_read.call_args[0]
+        self.assertEqual(('owner',), params)
+        self.assertIn('r.role_name = ?', sql)
+        self.assertIn('u.is_blocked = FALSE', sql)
+        mock_update.assert_not_called()
+
+    def test_deletesOwner_whenAnotherOwnerIsActive(self, mock_read, mock_update):
+        mock_read.side_effect = [[(2,)], []]
+        mock_update.return_value = 1
+
+        self.assertTrue(users_service.self_delete_user(make_user(role='owner')))
+        self.assertEqual(('deleted4', 'deleted4@deleted.com', 'deleted password', 4),
+                         mock_update.call_args[0][1])
+        self.assertIn('is_blocked = TRUE', mock_update.call_args[0][0])
 
 
 @patch('services.users_service.update_query')
@@ -257,6 +314,161 @@ class AdminSetBlocked_Should(unittest.TestCase):
 
         self.assertEqual((False, 'not_found'), users_service.admin_set_blocked(make_user(role='admin'), 7, True))
 
+    def test_returnsInvalidChange_whenAdminBlocksAdminOrOwner(self, mock_get, mock_update):
+        admin = make_user(role='admin')
+
+        for role in ('admin', 'owner'):
+            mock_get.return_value = make_user(user_id=7, role=role)
+            self.assertEqual((False, 'invalid_change'), users_service.admin_set_blocked(admin, 7, True))
+
+        mock_update.assert_not_called()
+
+    def test_returnsInvalidChange_whenAdminUnblocksAdminOrOwner(self, mock_get, mock_update):
+        admin = make_user(role='admin')
+
+        for role in ('admin', 'owner'):
+            mock_get.return_value = make_user(user_id=7, role=role, is_blocked=True)
+            self.assertEqual((False, 'invalid_change'), users_service.admin_set_blocked(admin, 7, False))
+
+        mock_update.assert_not_called()
+
+    def test_blocksAdmin_whenCurrentUserIsOwner(self, mock_get, mock_update):
+        mock_get.return_value = make_user(user_id=7, role='admin')
+        mock_update.return_value = 1
+
+        self.assertEqual((True, None), users_service.admin_set_blocked(make_user(role='owner'), 7, True))
+        self.assertEqual((True, 7, 'deleted password'), mock_update.call_args[0][1])
+
+    def test_blocksAnotherOwner_whenCurrentUserIsOwner(self, mock_get, mock_update):
+        mock_get.return_value = make_user(user_id=7, role='owner')
+        mock_update.return_value = 1
+
+        self.assertEqual((True, None), users_service.admin_set_blocked(make_user(role='owner'), 7, True))
+        self.assertEqual((True, 7, 'deleted password'), mock_update.call_args[0][1])
+
+    def test_unblocksAdmin_whenCurrentUserIsOwner(self, mock_get, mock_update):
+        mock_get.return_value = make_user(user_id=7, role='admin', is_blocked=True)
+        mock_update.return_value = 1
+
+        self.assertEqual((True, None), users_service.admin_set_blocked(make_user(role='owner'), 7, False))
+        self.assertEqual((False, 7, 'deleted password'), mock_update.call_args[0][1])
+
+    def test_unblocksAnotherOwner_whenCurrentUserIsOwner(self, mock_get, mock_update):
+        mock_get.return_value = make_user(user_id=7, role='owner', is_blocked=True)
+        mock_update.return_value = 1
+
+        self.assertEqual((True, None), users_service.admin_set_blocked(make_user(role='owner'), 7, False))
+        self.assertEqual((False, 7, 'deleted password'), mock_update.call_args[0][1])
+
+    def test_returnsSelfChange_whenOwnerChangesOwnStatus(self, mock_get, mock_update):
+        owner = make_user(role='owner')
+
+        self.assertEqual((False, 'self_change'), users_service.admin_set_blocked(owner, 4, True))
+        mock_get.assert_not_called()
+        mock_update.assert_not_called()
+
+    def test_cannotUnblockDeletedUser_asAdminOrOwner(self, mock_get, mock_update):
+        mock_get.return_value = make_user(user_id=7, is_blocked=True)
+
+        with patch('services.users_service.read_query', return_value=[('deleted password',)]):
+            for role in ('admin', 'owner'):
+                user = make_user(role=role)
+                self.assertEqual((False, 'deleted_user'), users_service.admin_set_blocked(user, 7, False))
+
+        mock_update.assert_not_called()
+
+
+@patch('services.users_service.update_query')
+@patch('services.users_service.read_query')
+@patch('services.users_service.get_user_by_id')
+class AdminDeleteUser_Should(unittest.TestCase):
+
+    def test_returnsNotAdmin_whenUserIsModerator(self, mock_get, mock_read, mock_update):
+        moderator = make_user(role='moderator')
+
+        self.assertEqual((False, 'not_admin'), users_service.admin_delete_user(moderator, 7))
+        mock_get.assert_not_called()
+        mock_read.assert_not_called()
+        mock_update.assert_not_called()
+
+    def test_returnsSelfChange_whenOwnerDeletesOwnAccount(self, mock_get, mock_read, mock_update):
+        owner = make_user(role='owner')
+
+        self.assertEqual((False, 'self_change'), users_service.admin_delete_user(owner, 4))
+        mock_get.assert_not_called()
+        mock_read.assert_not_called()
+        mock_update.assert_not_called()
+
+    def test_returnsNotFound_whenUserDoesNotExist(self, mock_get, mock_read, mock_update):
+        mock_get.return_value = None
+
+        self.assertEqual((False, 'not_found'), users_service.admin_delete_user(make_user(role='owner'), 99))
+        mock_read.assert_not_called()
+        mock_update.assert_not_called()
+
+    def test_returnsInvalidChange_whenAdminDeletesAdminOrOwner(self, mock_get, mock_read, mock_update):
+        admin = make_user(role='admin')
+
+        for role in ('admin', 'owner'):
+            mock_get.return_value = make_user(user_id=7, role=role)
+            self.assertEqual((False, 'invalid_change'), users_service.admin_delete_user(admin, 7))
+
+        mock_read.assert_not_called()
+        mock_update.assert_not_called()
+
+    def test_anonymizesBlockedModerator_whenCurrentUserIsAdmin(self, mock_get, mock_read, mock_update):
+        mock_get.return_value = make_user(user_id=7, role='moderator', is_blocked=True)
+        mock_read.side_effect = [[('hashed-password',)], []]
+        mock_update.return_value = 1
+
+        self.assertEqual((True, None), users_service.admin_delete_user(make_user(role='admin'), 7))
+        self.assertEqual(('deleted7@deleted.com', 'deleted7', 'deleted password', 7, 'deleted password'),
+                         mock_update.call_args[0][1])
+
+    def test_anonymizesAdmin_whenCurrentUserIsOwner(self, mock_get, mock_read, mock_update):
+        mock_get.return_value = make_user(user_id=7, role='admin')
+        mock_read.side_effect = [[('hashed-password',)], []]
+        mock_update.return_value = 1
+
+        self.assertEqual((True, None), users_service.admin_delete_user(make_user(role='owner'), 7))
+        self.assertEqual(('deleted7@deleted.com', 'deleted7', 'deleted password', 7, 'deleted password'),
+                         mock_update.call_args[0][1])
+        sql = mock_update.call_args[0][0]
+        self.assertIn("first_name = 'Deleted', last_name = 'Deleted'", sql)
+        self.assertIn('is_blocked = TRUE', sql)
+
+    def test_anonymizesAnotherOwner_whenCurrentUserIsOwner(self, mock_get, mock_read, mock_update):
+        mock_get.return_value = make_user(user_id=7, role='owner')
+        mock_read.side_effect = [[('hashed-password',)], []]
+        mock_update.return_value = 1
+
+        self.assertEqual((True, None), users_service.admin_delete_user(make_user(role='owner'), 7))
+        self.assertEqual(('deleted7@deleted.com', 'deleted7', 'deleted password', 7, 'deleted password'),
+                         mock_update.call_args[0][1])
+
+    def test_returnsDeletedUser_whenTargetIsAlreadyDeleted(self, mock_get, mock_read, mock_update):
+        mock_get.return_value = make_user(user_id=7, role='owner', is_blocked=True)
+        mock_read.return_value = [('deleted password',)]
+
+        self.assertEqual((False, 'deleted_user'), users_service.admin_delete_user(make_user(role='owner'), 7))
+        mock_update.assert_not_called()
+
+    def test_returnsDeletedUser_whenUpdateChangesNoRowsAndUserIsDeleted(self, mock_get, mock_read, mock_update):
+        mock_get.return_value = make_user(user_id=7)
+        mock_read.side_effect = [[('hashed-password',)], [], [('deleted password',)]]
+        mock_update.return_value = 0
+
+        self.assertEqual((False, 'deleted_user'), users_service.admin_delete_user(make_user(role='owner'), 7))
+        mock_update.assert_called_once()
+
+    def test_returnsNotFound_whenUpdateChangesNoRowsAndUserIsMissing(self, mock_get, mock_read, mock_update):
+        mock_get.return_value = make_user(user_id=7)
+        mock_read.side_effect = [[('hashed-password',)], [], []]
+        mock_update.return_value = 0
+
+        self.assertEqual((False, 'not_found'), users_service.admin_delete_user(make_user(role='owner'), 7))
+        mock_update.assert_called_once()
+
 
 @patch('services.users_service.update_query')
 @patch('services.users_service.get_user_by_id')
@@ -277,7 +489,7 @@ class AdminSetRole_Should(unittest.TestCase):
         mock_update.assert_not_called()
 
     def test_returnsInvalidRole_whenRoleDoesNotExist(self, mock_get, mock_update):
-        self.assertEqual((False, 'invalid_role'), users_service.admin_set_role(make_user(role='admin'), 7, 'owner'))
+        self.assertEqual((False, 'invalid_role'), users_service.admin_set_role(make_user(role='admin'), 7, 'unknown'))
         mock_get.assert_not_called()
         mock_update.assert_not_called()
 
@@ -326,6 +538,70 @@ class AdminSetRole_Should(unittest.TestCase):
 
         self.assertEqual((False, 'not_found'), users_service.admin_set_role(make_user(role='admin'), 7, 'moderator'))
 
+    def test_returnsInvalidChange_whenAdminAssignsOwnerRole(self, mock_get, mock_update):
+        admin = make_user(role='admin')
+
+        self.assertEqual((False, 'invalid_change'), users_service.admin_set_role(admin, 7, 'owner'))
+        mock_get.assert_not_called()
+        mock_update.assert_not_called()
+
+    def test_returnsInvalidChange_whenAdminChangesOwnerRole(self, mock_get, mock_update):
+        mock_get.return_value = make_user(user_id=7, role='owner')
+
+        self.assertEqual((False, 'invalid_change'), users_service.admin_set_role(make_user(role='admin'), 7, 'user'))
+        mock_update.assert_not_called()
+
+    def test_returnsBlockedUser_whenAdminChangesBlockedUserRole(self, mock_get, mock_update):
+        mock_get.return_value = make_user(user_id=7, role='moderator', is_blocked=True)
+
+        self.assertEqual((False, 'blocked_user'), users_service.admin_set_role(make_user(role='admin'), 7, 'user'))
+        mock_update.assert_not_called()
+
+    def test_promotesModerator_toAdmin_whenCurrentUserIsAdmin(self, mock_get, mock_update):
+        mock_get.return_value = make_user(user_id=7, role='moderator')
+        mock_update.return_value = 1
+
+        self.assertEqual((True, None), users_service.admin_set_role(make_user(role='admin'), 7, 'admin'))
+        self.assertEqual(('admin', 7), mock_update.call_args[0][1])
+
+    def test_promotesAdmin_toOwner_whenCurrentUserIsOwner(self, mock_get, mock_update):
+        mock_get.return_value = make_user(user_id=7, role='admin')
+        mock_update.return_value = 1
+
+        self.assertEqual((True, None), users_service.admin_set_role(make_user(role='owner'), 7, 'owner'))
+        self.assertEqual(('owner', 7), mock_update.call_args[0][1])
+
+    def test_demotesOwner_toUser_whenCurrentUserIsOwner(self, mock_get, mock_update):
+        mock_get.return_value = make_user(user_id=7, role='owner')
+        mock_update.return_value = 1
+
+        self.assertEqual((True, None), users_service.admin_set_role(make_user(role='owner'), 7, 'user'))
+        self.assertEqual(('user', 7), mock_update.call_args[0][1])
+
+    def test_changesRoleOfBlockedUser_whenCurrentUserIsOwner(self, mock_get, mock_update):
+        mock_get.return_value = make_user(user_id=7, is_blocked=True)
+        mock_update.return_value = 1
+
+        self.assertEqual((True, None), users_service.admin_set_role(make_user(role='owner'), 7, 'moderator'))
+        self.assertEqual(('moderator', 7), mock_update.call_args[0][1])
+
+    def test_returnsSelfChange_whenOwnerChangesOwnRole(self, mock_get, mock_update):
+        owner = make_user(role='owner')
+
+        self.assertEqual((False, 'self_change'), users_service.admin_set_role(owner, 4, 'admin'))
+        mock_get.assert_not_called()
+        mock_update.assert_not_called()
+
+    def test_cannotChangeDeletedUserRole_asAdminOrOwner(self, mock_get, mock_update):
+        mock_get.return_value = make_user(user_id=7, is_blocked=True)
+
+        with patch('services.users_service.read_query', return_value=[('deleted password',)]):
+            for role in ('admin', 'owner'):
+                user = make_user(role=role)
+                self.assertEqual((False, 'deleted_user'), users_service.admin_set_role(user, 7, 'moderator'))
+
+        mock_update.assert_not_called()
+
 
 @patch('services.users_service.read_query')
 class AdminSearchUsers_Should(unittest.TestCase):
@@ -358,6 +634,22 @@ class AdminSearchUsers_Should(unittest.TestCase):
         users_service.admin_search_users(make_user(role='admin'), '', 20, 0)
 
         self.assertEqual(('%%', '%%', '%%', '%%', 20, 0), mock_read.call_args[0][1])
+
+    def test_returnsActiveBlockedAndDeletedProfiles_whenCurrentUserIsOwner(self, mock_read):
+        mock_read.return_value = [
+            (*PROFILE_ROW, 0),
+            (7, 'blocked', 'admin', True, 'Test', 'Blocked', 'blocked@example.com', 0),
+            (8, 'deleted8', 'owner', True, 'Deleted', 'Deleted', 'deleted8@deleted.com', 1),
+        ]
+
+        result = users_service.admin_search_users(make_user(role='owner'), '', 20, 0) or []
+
+        self.assertEqual([4, 7, 8], [user.user_id for user in result])
+        self.assertEqual([(False, False), (True, False), (True, True)],
+                         [(user.is_blocked, user.is_deleted) for user in result])
+        self.assertEqual('owner', result[2].role_name)
+        self.assertNotIn('password_hash', result[2].model_dump())
+        self.assertIn("(u.password_hash = 'deleted password') AS is_deleted", mock_read.call_args[0][0])
 
 
 @patch('services.users_service.read_query')

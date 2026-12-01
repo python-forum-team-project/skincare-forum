@@ -6,6 +6,7 @@ class Role:
     USER = 'user'
     ADMIN = 'admin'
     MODERATOR = 'moderator'
+    OWNER = 'owner'
 
 USERNAME = Annotated[str,StringConstraints(min_length=2, max_length=16)]
 
@@ -16,7 +17,10 @@ class User(BaseModel):
     is_blocked: bool
 
     def is_admin(self) -> bool:
-        return self.role_name == Role.ADMIN
+        return self.role_name in (Role.ADMIN, Role.OWNER)
+
+    def is_owner(self) -> bool:
+        return self.role_name == Role.OWNER
 
     @classmethod
     def from_query_result(cls, user_id, username, role_name, is_blocked):
@@ -95,4 +99,4 @@ class BlockUpdate(BaseModel):
 
 
 class RoleUpdate(BaseModel):
-    role_name: Literal['user', 'admin', 'moderator']
+    role_name: Literal['user', 'admin', 'moderator', 'owner']

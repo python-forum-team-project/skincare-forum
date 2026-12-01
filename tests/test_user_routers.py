@@ -216,3 +216,28 @@ class AdminChangeRole_Should(unittest.TestCase):
             user_routers.admin_change_role(7, RoleUpdate(role_name='user'), make_user(role='admin'))
 
         self.assertEqual(403, error.exception.status_code)
+
+    def test_returnsSuccess_whenOwnerAssignsOwnerRole(self, mock_role):
+        mock_role.return_value = (True, None)
+        owner = make_user(role='owner')
+
+        result = user_routers.admin_change_role(7, RoleUpdate(role_name='owner'), owner)
+
+        self.assertEqual({'message': 'User role updated successfully'}, result)
+        mock_role.assert_called_once_with(owner, 7, 'owner')
+
+
+class AdminRolePermissions_Should(unittest.TestCase):
+
+    @patch('services.users_service.update_query')
+    @patch('services.users_service.get_user_by_id')
+    def test_raises403_whenAdminRequestsOwnerRole(self, mock_get, mock_update):
+        admin = make_user(role='admin')
+
+        with self.assertRaises(HTTPException) as error:
+            user_routers.admin_change_role(7, RoleUpdate(role_name='owner'), admin)
+
+        self.assertEqual(403, error.exception.status_code)
+        self.assertEqual('You do not have permission to perform this role change', error.exception.detail)
+        mock_get.assert_not_called()
+        mock_update.assert_not_called()

@@ -87,9 +87,10 @@ def user_profile(request: Request):
     profile = get_user_profile(current_user)
 
     message = request.session.pop('success_message', None)
+    error = request.session.pop('delete_error_message', None)
 
     return templates.TemplateResponse(request=request, name='profile.html',
-                                      context={'error': None, 'message': message, 'current_user': current_user, 'profile': profile})
+                                      context={'error': error, 'message': message, 'current_user': current_user, 'profile': profile})
 
 
 @web_user_router.post('/profile/delete')
@@ -115,6 +116,7 @@ def delete_user(request: Request, username: str = Form(...), password: str = For
     is_deleted = self_delete_user(current_user)
 
     if is_deleted is False:
+        request.session['delete_error_message'] = 'Account could not be deactivated'
         return RedirectResponse(url='/profile', status_code=303)
 
     response = RedirectResponse(url='/', status_code=303)
@@ -226,7 +228,7 @@ def admin_delete(request: Request, user_id: int, csrf_token: str = Form(...)):
             request.session['error_message'] = 'User account is already deleted'
 
         elif error == 'invalid_change':
-            request.session['error_message'] = 'Cannot delete an administrator'
+            request.session['error_message'] = 'Cannot delete an Admin or Owner'
 
         else:
             request.session['error_message'] = 'Could not delete user account'
@@ -271,7 +273,7 @@ def admin_block(request: Request, user_id: int, is_blocked: bool = Form(...), cs
             request.session['error_message'] = 'Cannot change the status of a deleted user'
 
         elif error == 'invalid_change':
-            request.session['error_message'] = 'Cannot block or unblock an administrator'
+            request.session['error_message'] = 'Cannot block or unblock an Admin or Owner'
 
         else:
             request.session['error_message'] = 'Could not update user status'
@@ -316,13 +318,13 @@ def admin_role_update(request: Request, user_id: int, role_name: str = Form(...)
             request.session['error_message'] = 'Invalid role'
 
         elif error == 'invalid_change':
-            request.session['error_message'] = 'Cannot demote an administrator'
+            request.session['error_message'] = 'You do not have permission to perform this role change'
 
         elif error == 'deleted_user':
             request.session['error_message'] = 'Cannot change the role of a deleted user'
 
         elif error == 'blocked_user':
-            request.session['error_message'] = 'Cannot promote a blocked user to administrator'
+            request.session['error_message'] = 'Cannot change the role of a blocked user'
 
         else:
             request.session['error_message'] = 'Could not update user role'

@@ -135,6 +135,14 @@ def is_deleted_user(user_id: int) -> bool:
 
 
 def self_delete_user(current_user: User) -> bool:
+    if current_user.is_owner():
+        result = read_query('''SELECT COUNT(*) FROM users u JOIN roles r ON u.role_id = r.role_id WHERE r.role_name = ? AND u.is_blocked = FALSE''',
+                            (Role.OWNER,)
+                            )
+
+        if result[0][0] <= 1:
+            return False
+
     user_id = current_user.user_id
     deleted_password = 'deleted password'
 
@@ -183,7 +191,7 @@ def admin_set_blocked(current_user: User, user_id: int, is_blocked: bool) -> tup
     if user is None:
         return False, "not_found"
 
-    if user.is_admin():
+    if user.is_admin() and not current_user.is_owner():
         return False, "invalid_change"
 
     if is_deleted_user(user_id):
@@ -217,7 +225,7 @@ def admin_delete_user(current_user: User, user_id: int) -> tuple[bool, str | Non
     if user is None:
         return False, "not_found"
 
-    if user.is_admin():
+    if user.is_admin() and not current_user.is_owner():
         return False, "invalid_change"
 
     if is_deleted_user(user_id):
@@ -275,8 +283,11 @@ def admin_set_role(current_user: User, user_id: int, role_name: str) -> tuple[bo
     if current_user.user_id == user_id:
         return False, "self_change"
 
-    if role_name not in (Role.USER, Role.ADMIN, Role.MODERATOR):
+    if role_name not in (Role.USER, Role.ADMIN, Role.MODERATOR, Role.OWNER):
         return False, "invalid_role"
+
+    if role_name == Role.OWNER and not current_user.is_owner():
+        return False, "invalid_change"
 
     user = get_user_by_id(user_id)
 
@@ -286,14 +297,14 @@ def admin_set_role(current_user: User, user_id: int, role_name: str) -> tuple[bo
     if is_deleted_user(user_id):
         return False, "deleted_user"
 
-    if user.is_blocked and role_name == Role.ADMIN:
+    if user.is_blocked and not current_user.is_owner():
         return False, "blocked_user"
+
+    if user.role_name in (Role.ADMIN, Role.OWNER) and not current_user.is_owner():
+        return False, "invalid_change"
 
     if user.role_name == role_name:
         return True, None
-
-    if user.role_name == Role.ADMIN:
-        return False, "invalid_change"
 
     result = update_query("""UPDATE users u JOIN roles r ON r.role_name = ? SET u.role_id = r.role_id WHERE u.user_id = ?""",
                           (role_name, user_id)

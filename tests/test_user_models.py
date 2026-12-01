@@ -1,11 +1,38 @@
 import unittest
 from pydantic import ValidationError
-from data.models.user import UserCreate, UserUpdate, LoginData, RoleUpdate
+from data.models.user import User, UserCreate, UserUpdate, LoginData, RoleUpdate
 
 
 def registration_data():
     return {'first_name': 'Test', 'last_name': 'User', 'email': 'test@example.com',
             'username': 'test_user', 'password': 'password123'}
+
+
+class User_Should(unittest.TestCase):
+
+    def test_returnsAdminAndOwnerRights_whenUserIsOwner(self):
+        user = User.from_query_result(4, 'test_user', 'owner', False)
+
+        self.assertTrue(user.is_admin())
+        self.assertTrue(user.is_owner())
+
+    def test_returnsOnlyAdminRights_whenUserIsAdmin(self):
+        user = User.from_query_result(4, 'test_user', 'admin', False)
+
+        self.assertTrue(user.is_admin())
+        self.assertFalse(user.is_owner())
+
+    def test_deniesAdminAndOwnerRights_whenUserIsRegularUser(self):
+        user = User.from_query_result(4, 'test_user', 'user', False)
+
+        self.assertFalse(user.is_admin())
+        self.assertFalse(user.is_owner())
+
+    def test_deniesAdminAndOwnerRights_whenUserIsModerator(self):
+        user = User.from_query_result(4, 'test_user', 'moderator', False)
+
+        self.assertFalse(user.is_admin())
+        self.assertFalse(user.is_owner())
 
 
 class UserCreate_Should(unittest.TestCase):
@@ -127,6 +154,9 @@ class RoleUpdate_Should(unittest.TestCase):
     def test_acceptsModeratorRole(self):
         self.assertEqual('moderator', RoleUpdate(role_name='moderator').role_name)
 
+    def test_acceptsOwnerRole(self):
+        self.assertEqual('owner', RoleUpdate(role_name='owner').role_name)
+
     def test_rejectsUnknownRole(self):
         with self.assertRaises(ValidationError):
-            RoleUpdate(role_name='owner')
+            RoleUpdate.model_validate({'role_name': 'unknown'})

@@ -72,6 +72,12 @@
                     </thead>
 
                     <tbody>
+                        {% if current_user.is_owner() %}
+                            {% set roles = ['user', 'moderator', 'admin', 'owner'] %}
+                        {% else %}
+                            {% set roles = ['user', 'moderator', 'admin'] %}
+                        {% endif %}
+
                         {% for user in result %}
                             <tr>
                                 <td>{{ user.user_id }}</td>
@@ -99,47 +105,49 @@
 
                                         Your account
 
-                                    {% elif user.is_admin() %}
+                                    {% elif user.is_admin() and not current_user.is_owner() %}
 
-                                        Protected administrator
+                                        Protected Admin or Owner
 
                                     {% else %}
 
-                                        <form action="/admin/users/{{ user.user_id }}/role"
-                                              method="post" class="admin-role">
+                                        {% if current_user.is_owner() or not user.is_blocked %}
+                                            <form action="/admin/users/{{ user.user_id }}/role"
+                                                  method="post" class="admin-role">
 
-                                            <input type="hidden"
-                                                   name="csrf_token"
-                                                   value="{{ csrf_token }}">
+                                                <input type="hidden"
+                                                       name="csrf_token"
+                                                       value="{{ csrf_token }}">
 
-                                            <label for="role-{{ user.user_id }}">
-                                                Role for {{ user.username }}
-                                            </label>
+                                                <label for="role-{{ user.user_id }}">
+                                                    Role for {{ user.username }}
+                                                </label>
 
-                                            <select id="role-{{ user.user_id }}"
-                                                    name="role_name">
+                                                <select id="role-{{ user.user_id }}"
+                                                        name="role_name">
 
-                                                {% for role in ['user', 'moderator', 'admin'] %}
+                                                    {% for role in roles %}
 
-                                                    {% if role == user.role_name %}
-                                                        <option value="{{ role }}" selected>
-                                                            {{ role }}
-                                                        </option>
-                                                    {% else %}
-                                                        <option value="{{ role }}">
-                                                            {{ role }}
-                                                        </option>
-                                                    {% endif %}
+                                                        {% if role == user.role_name %}
+                                                            <option value="{{ role }}" selected>
+                                                                {{ role }}
+                                                            </option>
+                                                        {% else %}
+                                                            <option value="{{ role }}">
+                                                                {{ role }}
+                                                            </option>
+                                                        {% endif %}
 
-                                                {% endfor %}
+                                                    {% endfor %}
 
-                                            </select>
+                                                </select>
 
-                                            <button type="submit" class="button-link">
-                                                Save Role
-                                            </button>
+                                                <button type="submit" class="button-link">
+                                                    Save Role
+                                                </button>
 
-                                        </form>
+                                            </form>
+                                        {% endif %}
 
                                         <form action="/admin/users/{{ user.user_id }}/block"
                                               method="post">
