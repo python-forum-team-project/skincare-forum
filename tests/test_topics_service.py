@@ -30,7 +30,8 @@ def make_topic_update(title='An updated topic title', content='Updated content t
 
 
 
-TOPIC_ROW = (1, 'test_user', VALID_TITLE, VALID_CONTENT, '2026-11-21 12:00:00')
+TOPIC_MODEL_ROW = (1, 4, VALID_TITLE, VALID_CONTENT, False, False)
+TOPIC_ROW = (1, 'test_user', VALID_TITLE, VALID_CONTENT, '2026-11-21 12:00:00', False, False)
 REPLY_ROW_1 = (10, 1, 5, 'First reply', '2026-11-21 12:05:00')
 REPLY_ROW_2 = (11, 1, 6, 'Second reply', '2026-11-21 12:10:00')
 
@@ -85,45 +86,45 @@ class GetTopicById_Should(unittest.TestCase):
     def test_returnsNotFound_whenTopicDoesNotExist(self, mock_read, mock_reply, mock_response):
         mock_read.return_value = []
 
-        result = topics_service.get_topic_by_id(99)
+        result = topics_service.get_topic_by_id(99, None)
 
         self.assertEqual(errors.TOPIC_NOT_FOUND, result)
 
     def test_doesNotQueryReplies_whenTopicDoesNotExist(self, mock_read, mock_reply, mock_response):
         mock_read.return_value = []
 
-        topics_service.get_topic_by_id(99)
+        topics_service.get_topic_by_id(99, None)
 
         mock_read.assert_called_once()
         mock_response.from_query_results.assert_not_called()
 
     def test_returnsTopicResponse_whenTopicExists(self, mock_read, mock_reply, mock_response):
-        mock_read.side_effect = [[TOPIC_ROW], []]
+        mock_read.side_effect = [[TOPIC_MODEL_ROW], [], [TOPIC_ROW], []]
 
-        result = topics_service.get_topic_by_id(1)
+        result = topics_service.get_topic_by_id(1, None)
 
         self.assertEqual(mock_response.from_query_results.return_value, result)
 
     def test_passesTopicRowAndReplies_toTopicResponse(self, mock_read, mock_reply, mock_response):
-        mock_read.side_effect = [[TOPIC_ROW], [REPLY_ROW_1, REPLY_ROW_2]]
+        mock_read.side_effect = [[TOPIC_MODEL_ROW], [], [TOPIC_ROW], [REPLY_ROW_1, REPLY_ROW_2]]
         mock_reply.from_query_result.side_effect = ['reply_1', 'reply_2']
 
-        topics_service.get_topic_by_id(1)
+        topics_service.get_topic_by_id(1, None)
 
         mock_response.from_query_results.assert_called_once_with(*TOPIC_ROW, replies=['reply_1', 'reply_2'])
 
     def test_passesEmptyReplies_whenTopicHasNoReplies(self, mock_read, mock_reply, mock_response):
-        mock_read.side_effect = [[TOPIC_ROW], []]
+        mock_read.side_effect = [[TOPIC_MODEL_ROW], [], [TOPIC_ROW], []]
 
-        topics_service.get_topic_by_id(1)
+        topics_service.get_topic_by_id(1, None)
 
         mock_reply.from_query_result.assert_not_called()
         mock_response.from_query_results.assert_called_once_with(*TOPIC_ROW, replies=[])
 
     def test_buildsOneReply_perReplyRow(self, mock_read, mock_reply, mock_response):
-        mock_read.side_effect = [[TOPIC_ROW], [REPLY_ROW_1, REPLY_ROW_2]]
+        mock_read.side_effect = [[TOPIC_MODEL_ROW], [], [TOPIC_ROW], [REPLY_ROW_1, REPLY_ROW_2]]
 
-        topics_service.get_topic_by_id(1)
+        topics_service.get_topic_by_id(1, None)
 
         self.assertEqual(2, mock_reply.from_query_result.call_count)
         mock_reply.from_query_result.assert_any_call(*REPLY_ROW_1)
