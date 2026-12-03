@@ -3,6 +3,7 @@ from datetime import datetime
 from unittest.mock import patch
 
 from data.models.reply import Reply
+from data.models.topics import Topic
 from services import replies_service
 
 NOW = datetime(2026, 11, 23, 12, 0)
@@ -98,6 +99,35 @@ class RepliesServiceShould(unittest.TestCase):
         replies_service.delete(1)
 
         self.assertEqual((1,), mock_update.call_args[0][1])
+        
+    @patch('services.replies_service.read_query')
+    def test_getTopic_returnsTopic_whenTopicExists(self, mock_read):
+        mock_read.return_value = [(1, 4, 'A title', 'Some content', False, True)]
+
+        result = replies_service.get_topic(1)
+
+        self.assertIsInstance(result, Topic)
+        self.assertEqual(1, result.topic_id)
+        self.assertEqual(4, result.author_id)
+        self.assertTrue(result.is_locked)
+
+    @patch('services.replies_service.read_query')
+    def test_getTopic_returnsNone_whenTopicIsMissing(self, mock_read):
+        mock_read.return_value = []
+
+        self.assertIsNone(replies_service.get_topic(99))
+
+    @patch('services.replies_service.read_query')
+    def test_getTopicMemberIds_returnsListOfIds(self, mock_read):
+        mock_read.return_value = [(2,), (5,)]
+
+        self.assertEqual([2, 5], replies_service.get_topic_member_ids(14))
+
+    @patch('services.replies_service.read_query')
+    def test_getTopicMemberIds_returnsEmptyList_whenNoMembers(self, mock_read):
+        mock_read.return_value = []
+
+        self.assertEqual([], replies_service.get_topic_member_ids(1))
 
 
 if __name__ == '__main__':
