@@ -68,6 +68,7 @@
                             <th scope="col">Role</th>
                             <th scope="col">Status</th>
                             <th scope="col">Actions</th>
+                            <th scope="col" class="admin-avatar">Profile Photo</th>
                         </tr>
                     </thead>
 
@@ -199,12 +200,42 @@
 
                                     {% endif %}
                                 </td>
+
+                                <td class="admin-avatar">
+                                    {% if not user.is_deleted and user.user_id != current_user.user_id
+                                          and (current_user.is_owner() or not user.is_admin()) %}
+                                        <form action="/admin/users/{{ user.user_id }}/avatar"
+                                              method="post" enctype="multipart/form-data" class="admin-role">
+
+                                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                            <input type="hidden" name="action" value="upload">
+
+                                            <label for="avatar-{{ user.user_id }}">Photo for {{ user.username }}</label>
+                                            <input type="file" id="avatar-{{ user.user_id }}" name="file"
+                                                   accept="image/jpeg,image/png" required>
+
+                                            <button type="submit" class="button-link">Upload Photo</button>
+
+                                        </form>
+
+                                        {% if user.avatar_url %}
+                                            <form action="/admin/users/{{ user.user_id }}/avatar" method="post">
+
+                                                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                                <input type="hidden" name="action" value="delete">
+                                                <a href="{{ user.avatar_url }}">View Photo</a>
+                                                <button type="submit" class="button-link delete-button">Remove Photo</button>
+
+                                            </form>
+                                        {% endif %}
+                                    {% endif %}
+                                </td>
                             </tr>
 
                         {% else %}
 
                             <tr>
-                                <td colspan="7">No users found.</td>
+                                <td colspan="8">No users found.</td>
                             </tr>
 
                         {% endfor %}

@@ -229,6 +229,24 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
     margin: 12px 0;
 }
 
+.profile-avatar {
+    display: block;
+    width: 128px;
+    height: 128px;
+    margin: 0 auto 16px;
+    border: 1px solid #e0d6df;
+    border-radius: 50%;
+    object-fit: cover;
+}
+
+.profile-avatar-form {
+    margin: 32px auto 0;
+}
+
+.profile-avatar-form form + form {
+    margin-top: 16px;
+}
+
 .delete-profile {
     max-width: 600px;
     margin: 32px auto 0;
@@ -358,6 +376,21 @@ footer p:first-child {
 
 .admin-role select, .admin-role button {
     vertical-align: middle;
+}
+
+.admin-avatar {
+    border-left: 1px solid #e0d6df;
+}
+
+.admin-avatar form + form {
+    margin-top: 8px;
+}
+
+.admin-avatar input[type="file"] {
+    display: block;
+    width: 190px;
+    margin-bottom: 5px;
+    font: inherit;
 }
 
 .admin-table select {

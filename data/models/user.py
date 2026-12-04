@@ -54,9 +54,10 @@ class UserProfile(User):
     last_name: str = Field(min_length=2, max_length=32)
     email: EmailStr
     is_deleted: bool = False
+    avatar_url: str | None = None
 
     @classmethod
-    def from_query_result(cls, user_id, username, role_name, is_blocked, first_name, last_name, email):
+    def from_query_result(cls, user_id, username, role_name, is_blocked, first_name, last_name, email, avatar_url=None):
         return cls(
             user_id=user_id,
             username=username,
@@ -64,7 +65,8 @@ class UserProfile(User):
             is_blocked=is_blocked,
             first_name=first_name,
             last_name=last_name,
-            email=email
+            email=email,
+            avatar_url=avatar_url
         )
 
 

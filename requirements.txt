@@ -9,3 +9,5 @@ email-validator
 Jinja2
 python-multipart
 itsdangerous
+cloudinary
+Pillow
