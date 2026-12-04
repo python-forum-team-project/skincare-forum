@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Request, Query, HTTPException
+from fastapi import APIRouter, Request, Query, HTTPException, UploadFile, File
 from fastapi.templating import Jinja2Templates
 from fastapi.responses import HTMLResponse, RedirectResponse
 from services.users_service import register, login, get_user_profile, self_delete_user, update_user_profile, admin_search_users, admin_set_blocked, admin_set_role, admin_delete_user
@@ -9,6 +9,7 @@ from common.errors import EXISTING_USERNAME_OR_EMAIL
 from services.auth_service import create_token, EXPIRE_MINUTES
 from common.auth import get_web_current_user
 from common.csrf import csrf_context, verify_csrf
+from services.avatar_service import save_avatar, delete_avatar
 
 web_user_router = APIRouter(tags=['Web Users'])
 templates = Jinja2Templates(directory='templates', context_processors=[csrf_context])
@@ -28,13 +29,13 @@ def register_user(request: Request, first_name: str = Form(...), last_name: str 
         new_user = UserCreate(first_name=first_name, last_name=last_name, email=email, username=username, password=password)
     except ValidationError:
        return templates.TemplateResponse(request=request, name='register.html',
-                                         context={'error': 'Invalid registration data', 'current_user': None}, status_code=422)
+                                         context={'error': 'Invalid registration data', 'current_user': None, 'csrf_token': csrf_token}, status_code=422)
 
     created_user_id = register(new_user)
 
     if created_user_id is None:
        return templates.TemplateResponse(request=request, name='register.html',
-                                         context={'error': EXISTING_USERNAME_OR_EMAIL, 'current_user': None}, status_code=409)
+                                         context={'error': EXISTING_USERNAME_OR_EMAIL, 'current_user': None, 'csrf_token': csrf_token}, status_code=409)
 
     return RedirectResponse(url='/login', status_code=303)
 
@@ -52,13 +53,13 @@ def login_user(request: Request, username: str = Form(...), password: str = Form
         login_data = LoginData(username=username, password=password)
     except ValidationError:
         return templates.TemplateResponse(request=request, name='login.html',
-                                          context={'error': 'Invalid login data', 'current_user': None}, status_code=422)
+                                          context={'error': 'Invalid login data', 'current_user': None, 'csrf_token': csrf_token}, status_code=422)
 
     logged_or_not = login(login_data)
 
     if logged_or_not is None:
         return templates.TemplateResponse(request=request, name='login.html',
-                                          context={'error': 'Invalid username or password', 'current_user': None}, status_code=401)
+                                          context={'error': 'Invalid username or password', 'current_user': None, 'csrf_token': csrf_token}, status_code=401)
 
     token = create_token(logged_or_not.user_id)
     response = RedirectResponse(url='/',status_code=303)
@@ -95,12 +96,13 @@ def user_profile(request: Request):
 
 @web_user_router.post('/profile/delete')
 def delete_user(request: Request, username: str = Form(...), password: str = Form(...), csrf_token: str = Form(...)):
-    verify_csrf(request, csrf_token)
 
     current_user = get_web_current_user(request)
 
     if current_user is None:
         return RedirectResponse(url='/login', status_code=303)
+
+    verify_csrf(request, csrf_token)
 
     profile = get_user_profile(current_user)
 
@@ -140,12 +142,12 @@ def edit_profile_page(request: Request):
 
 @web_user_router.post('/profile/edit')
 def update_user(request: Request, first_name: str | None = Form(None), last_name: str | None = Form(None), email: str | None = Form(None), csrf_token: str = Form(...)):
-    verify_csrf(request, csrf_token)
-
     current_user = get_web_current_user(request)
 
     if current_user is None:
         return RedirectResponse(url='/login', status_code=303)
+
+    verify_csrf(request, csrf_token)
 
     profile = get_user_profile(current_user)
 
@@ -196,12 +198,12 @@ def admin_search(request: Request, search: str = '', limit: int = Query(20, ge=1
 
 @web_user_router.post('/admin/users/{user_id}/delete')
 def admin_delete(request: Request, user_id: int, csrf_token: str = Form(...)):
-    verify_csrf(request, csrf_token)
-
     current_user = get_web_current_user(request)
 
     if current_user is None:
         return RedirectResponse(url='/login', status_code=303)
+
+    verify_csrf(request, csrf_token)
 
     if not current_user.is_admin():
         raise HTTPException(
@@ -241,12 +243,12 @@ def admin_delete(request: Request, user_id: int, csrf_token: str = Form(...)):
 
 @web_user_router.post('/admin/users/{user_id}/block')
 def admin_block(request: Request, user_id: int, is_blocked: bool = Form(...), csrf_token: str = Form(...)):
-    verify_csrf(request, csrf_token)
-
     current_user = get_web_current_user(request)
 
     if current_user is None:
         return RedirectResponse(url='/login', status_code=303)
+
+    verify_csrf(request, csrf_token)
 
     if not current_user.is_admin():
         raise HTTPException(
@@ -286,12 +288,12 @@ def admin_block(request: Request, user_id: int, is_blocked: bool = Form(...), cs
 
 @web_user_router.post('/admin/users/{user_id}/role')
 def admin_role_update(request: Request, user_id: int, role_name: str = Form(...), csrf_token: str = Form(...)):
-    verify_csrf(request, csrf_token)
-
     current_user = get_web_current_user(request)
 
     if current_user is None:
         return RedirectResponse(url='/login', status_code=303)
+
+    verify_csrf(request, csrf_token)
 
     if not current_user.is_admin():
         raise HTTPException(
@@ -333,3 +335,64 @@ def admin_role_update(request: Request, user_id: int, role_name: str = Form(...)
         request.session['success_message'] = 'User role updated successfully'
 
     return RedirectResponse(url='/admin/users', status_code=303)
+
+
+@web_user_router.post('/profile/avatar')
+def upload_profile_avatar(request: Request, file: UploadFile = File(...), csrf_token: str = Form(...)):
+    current_user = get_web_current_user(request)
+
+    if current_user is None:
+        return RedirectResponse(url='/login', status_code=303)
+
+    verify_csrf(request, csrf_token)
+
+    _ , error = save_avatar(current_user.user_id, file.file)
+
+    if error == 'too_large':
+        request.session['error_message'] = 'Image must be at most 5 MiB'
+
+    elif error == 'invalid_image':
+        request.session['error_message'] = 'Invalid image. Please upload JPEG or PNG'
+
+    elif error == 'not_configured':
+        request.session['error_message'] = 'Avatar service is unavailable'
+
+    elif error == 'upload_failed':
+        request.session['error_message'] = 'Avatar upload failed'
+
+    elif error == 'inactive_user':
+        request.session['error_message'] = 'User is inactive'
+
+    elif error is not None:
+        request.session['error_message'] = 'Something went wrong'
+
+    else:
+        request.session['success_message'] = 'Avatar updated successfully'
+
+    return RedirectResponse(url='/profile', status_code=303)
+
+
+@web_user_router.post('/profile/avatar/delete')
+def remove_profile_avatar(request: Request, csrf_token: str = Form(...)):
+    current_user = get_web_current_user(request)
+
+    if current_user is None:
+        return RedirectResponse(url='/login', status_code=303)
+
+    verify_csrf(request, csrf_token)
+
+    success, error = delete_avatar(current_user.user_id)
+
+    if error == 'not_found':
+        request.session['error_message'] = 'User not found'
+
+    elif error == 'not_configured':
+        request.session['error_message'] = 'Avatar service is unavailable'
+
+    elif not success:
+        request.session['error_message'] = 'Avatar deletion failed'
+
+    else:
+        request.session['success_message'] = 'Avatar deleted successfully'
+
+    return RedirectResponse(url='/profile', status_code=303)

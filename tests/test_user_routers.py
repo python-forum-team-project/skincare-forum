@@ -1,6 +1,7 @@
 import unittest
+from io import BytesIO
 from unittest.mock import patch
-from fastapi import HTTPException
+from fastapi import HTTPException, UploadFile
 
 with patch.dict('os.environ', {'JWT_SECRET': 'test-secret'}):
     from routers.api import user_routers
@@ -107,6 +108,66 @@ class Profile_Should(unittest.TestCase):
             user_routers.delete_profile(make_user())
 
         self.assertEqual(409, error.exception.status_code)
+
+
+@patch('routers.api.user_routers.save_avatar')
+class UploadAvatar_Should(unittest.TestCase):
+
+    def test_returnsAvatarUrl_whenUploadSucceeds(self, mock_save):
+        avatar_url = 'https://res.cloudinary.com/test/image/upload/avatar-4.jpg'
+        mock_save.return_value = (avatar_url, None)
+
+        with BytesIO(b'image') as file:
+            result = user_routers.upload_avatar(UploadFile(file, filename='avatar.png'), make_user())
+
+            self.assertEqual({'avatar_url': avatar_url}, result)
+            mock_save.assert_called_once_with(4, file)
+
+    def test_returnsExpectedHttpError_whenServiceRejectsUpload(self, mock_save):
+        cases = (
+            ('too_large', 413, 'Image is too large'),
+            ('invalid_image', 422, 'Invalid image'),
+            ('not_configured', 503, 'Cloudinary is not configured'),
+            ('upload_failed', 502, 'Avatar upload failed'),
+            ('inactive_user', 401, 'User is inactive'),
+        )
+
+        for service_error, status, detail in cases:
+            with self.subTest(service_error=service_error), BytesIO(b'image') as file:
+                mock_save.return_value = (None, service_error)
+
+                with self.assertRaises(HTTPException) as error:
+                    user_routers.upload_avatar(UploadFile(file, filename='avatar.png'), make_user())
+
+                self.assertEqual(status, error.exception.status_code)
+                self.assertEqual(detail, error.exception.detail)
+
+
+@patch('routers.api.user_routers.delete_avatar')
+class RemoveAvatar_Should(unittest.TestCase):
+
+    def test_returnsSuccess_whenAvatarIsDeleted(self, mock_delete):
+        mock_delete.return_value = (True, None)
+
+        self.assertEqual({'message': 'Avatar deleted successfully'}, user_routers.remove_avatar(make_user()))
+        mock_delete.assert_called_once_with(4)
+
+    def test_returnsExpectedHttpError_whenServiceRejectsDeletion(self, mock_delete):
+        cases = (
+            ('not_found', 404, 'User not found'),
+            ('not_configured', 503, 'Cloudinary is not configured'),
+            ('delete_failed', 500, 'Avatar deletion failed'),
+        )
+
+        for service_error, status, detail in cases:
+            with self.subTest(service_error=service_error):
+                mock_delete.return_value = (False, service_error)
+
+                with self.assertRaises(HTTPException) as error:
+                    user_routers.remove_avatar(make_user())
+
+                self.assertEqual(status, error.exception.status_code)
+                self.assertEqual(detail, error.exception.detail)
 
 
 @patch('routers.api.user_routers.admin_search_users')

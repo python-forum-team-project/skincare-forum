@@ -1,6 +1,6 @@
 import unittest
 from pydantic import ValidationError
-from data.models.user import User, UserCreate, UserUpdate, LoginData, RoleUpdate
+from data.models.user import User, UserCreate, UserProfile, UserUpdate, LoginData, RoleUpdate
 
 
 def registration_data():
@@ -33,6 +33,20 @@ class User_Should(unittest.TestCase):
 
         self.assertFalse(user.is_admin())
         self.assertFalse(user.is_owner())
+
+
+class UserProfile_Should(unittest.TestCase):
+
+    def test_defaultsAvatarUrlToNone_whenRowHasNoAvatarColumn(self):
+        profile = UserProfile.from_query_result(4, 'test_user', 'user', False, 'Test', 'User', 'test@example.com')
+
+        self.assertIsNone(profile.avatar_url)
+
+    def test_includesAvatarUrl_inProfileData(self):
+        avatar_url = 'https://res.cloudinary.com/test/image/upload/avatar-4.jpg'
+        profile = UserProfile.from_query_result(4, 'test_user', 'user', False, 'Test', 'User', 'test@example.com', avatar_url)
+
+        self.assertEqual(avatar_url, profile.model_dump()['avatar_url'])
 
 
 class UserCreate_Should(unittest.TestCase):

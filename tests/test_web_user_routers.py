@@ -1,6 +1,7 @@
 import unittest
+from io import BytesIO
 from unittest.mock import Mock, patch
-from fastapi import HTTPException
+from fastapi import HTTPException, UploadFile
 
 with patch.dict('os.environ', {'JWT_SECRET': 'test-secret'}):
     from routers.web import web_user_routers
@@ -278,6 +279,149 @@ class WebProfile_Should(unittest.TestCase):
 
         self.assertEqual(403, error.exception.status_code)
         mock_delete.assert_not_called()
+
+
+@patch('routers.web.web_user_routers.save_avatar')
+@patch('routers.web.web_user_routers.get_web_current_user')
+class WebUploadAvatar_Should(unittest.TestCase):
+
+    def test_redirectsGuest_beforeUploadingAvatar(self, mock_user, mock_save):
+        mock_user.return_value = None
+
+        with BytesIO() as file:
+            response = web_user_routers.upload_profile_avatar(make_request(), UploadFile(file), 'test-csrf')
+
+        self.assertEqual(303, response.status_code)
+        self.assertEqual('/login', response.headers['location'])
+        mock_save.assert_not_called()
+
+    def test_rejectsInvalidCsrf_beforeUploadingAvatar(self, mock_user, mock_save):
+        mock_user.return_value = make_user()
+
+        with BytesIO() as file, self.assertRaises(HTTPException) as error:
+            web_user_routers.upload_profile_avatar(make_request(), UploadFile(file), 'wrong-csrf')
+
+        self.assertEqual(403, error.exception.status_code)
+        mock_save.assert_not_called()
+
+    def test_redirectsToProfile_andStoresSuccess_whenAvatarIsUploaded(self, mock_user, mock_save):
+        mock_user.return_value = make_user()
+        mock_save.return_value = ('https://res.cloudinary.com/test/image/upload/avatar-4.jpg', None)
+        request = make_request()
+
+        with BytesIO(b'image') as file:
+            response = web_user_routers.upload_profile_avatar(request, UploadFile(file), 'test-csrf')
+            mock_save.assert_called_once_with(4, file)
+
+        self.assertEqual(303, response.status_code)
+        self.assertEqual('/profile', response.headers['location'])
+        self.assertEqual('Avatar updated successfully', request.session['success_message'])
+
+    def test_redirectsToProfile_andStoresError_whenUploadFails(self, mock_user, mock_save):
+        mock_user.return_value = make_user()
+        cases = (
+            ('too_large', 'Image must be at most 5 MiB'),
+            ('invalid_image', 'Invalid image. Please upload JPEG or PNG'),
+            ('not_configured', 'Avatar service is unavailable'),
+            ('upload_failed', 'Avatar upload failed'),
+            ('inactive_user', 'User is inactive'),
+            ('unexpected', 'Something went wrong'),
+        )
+
+        for service_error, message in cases:
+            with self.subTest(service_error=service_error), BytesIO() as file:
+                mock_save.return_value = (None, service_error)
+                request = make_request()
+
+                response = web_user_routers.upload_profile_avatar(request, UploadFile(file), 'test-csrf')
+
+                self.assertEqual(303, response.status_code)
+                self.assertEqual('/profile', response.headers['location'])
+                self.assertEqual(message, request.session['error_message'])
+                self.assertNotIn('success_message', request.session)
+
+
+@patch('routers.web.web_user_routers.delete_avatar')
+@patch('routers.web.web_user_routers.get_web_current_user')
+class WebRemoveAvatar_Should(unittest.TestCase):
+
+    def test_redirectsGuest_beforeDeletingAvatar(self, mock_user, mock_delete):
+        mock_user.return_value = None
+
+        response = web_user_routers.remove_profile_avatar(make_request(), 'test-csrf')
+
+        self.assertEqual(303, response.status_code)
+        self.assertEqual('/login', response.headers['location'])
+        mock_delete.assert_not_called()
+
+    def test_rejectsInvalidCsrf_beforeDeletingAvatar(self, mock_user, mock_delete):
+        mock_user.return_value = make_user()
+
+        with self.assertRaises(HTTPException) as error:
+            web_user_routers.remove_profile_avatar(make_request(), 'wrong-csrf')
+
+        self.assertEqual(403, error.exception.status_code)
+        mock_delete.assert_not_called()
+
+    def test_redirectsToProfile_andStoresSuccess_whenAvatarIsDeleted(self, mock_user, mock_delete):
+        mock_user.return_value = make_user()
+        mock_delete.return_value = (True, None)
+        request = make_request()
+
+        response = web_user_routers.remove_profile_avatar(request, 'test-csrf')
+
+        self.assertEqual(303, response.status_code)
+        self.assertEqual('/profile', response.headers['location'])
+        self.assertEqual('Avatar deleted successfully', request.session['success_message'])
+        mock_delete.assert_called_once_with(4)
+
+    def test_redirectsToProfile_andStoresError_whenDeletionFails(self, mock_user, mock_delete):
+        mock_user.return_value = make_user()
+        cases = (
+            ('not_found', 'User not found'),
+            ('not_configured', 'Avatar service is unavailable'),
+            ('delete_failed', 'Avatar deletion failed'),
+        )
+
+        for service_error, message in cases:
+            with self.subTest(service_error=service_error):
+                mock_delete.return_value = (False, service_error)
+                request = make_request()
+
+                response = web_user_routers.remove_profile_avatar(request, 'test-csrf')
+
+                self.assertEqual(303, response.status_code)
+                self.assertEqual('/profile', response.headers['location'])
+                self.assertEqual(message, request.session['error_message'])
+                self.assertNotIn('success_message', request.session)
+
+
+class ProfileAvatarTemplate_Should(unittest.TestCase):
+
+    def test_showsUploadFormAndError_once_whenThereIsNoAvatar(self):
+        request = make_request()
+        request.session['error_message'] = 'Avatar upload failed'
+        profile = UserProfile.from_query_result(4, 'test_user', 'user', False, 'Test', 'User', 'test@example.com')
+        template = web_user_routers.templates.get_template('profile.html')
+
+        html = template.render(request=request, current_user=profile, profile=profile, csrf_token='test-csrf')
+
+        self.assertIn('action="/profile/avatar" method="post" enctype="multipart/form-data"', html)
+        self.assertIn('type="file" id="avatar" name="file"', html)
+        self.assertIn('Avatar upload failed', html)
+        self.assertNotIn('error_message', request.session)
+        self.assertNotIn('action="/profile/avatar/delete"', html)
+
+    def test_showsAvatarAndRemoveForm_whenProfileHasAvatar(self):
+        avatar_url = 'https://res.cloudinary.com/test/image/upload/avatar-4.jpg'
+        profile = UserProfile.from_query_result(4, 'test_user', 'user', False, 'Test', 'User', 'test@example.com', avatar_url)
+        template = web_user_routers.templates.get_template('profile.html')
+
+        html = template.render(request=make_request(), current_user=profile, profile=profile, csrf_token='test-csrf')
+
+        self.assertIn(f'src="{avatar_url}"', html)
+        self.assertIn('action="/profile/avatar/delete" method="post"', html)
+        self.assertEqual(4, html.count('name="csrf_token" value="test-csrf"'))
 
 
 class WebAdmin_Should(unittest.TestCase):
