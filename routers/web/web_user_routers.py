@@ -10,6 +10,7 @@ from services.auth_service import create_token, EXPIRE_MINUTES
 from common.auth import get_web_current_user
 from common.csrf import csrf_context, verify_csrf
 from services.avatar_service import save_avatar, delete_avatar
+from services.users_service import get_user_by_id, is_deleted_user
 
 web_user_router = APIRouter(tags=['Web Users'])
 templates = Jinja2Templates(directory='templates', context_processors=[csrf_context])
@@ -333,6 +334,65 @@ def admin_role_update(request: Request, user_id: int, role_name: str = Form(...)
 
     else:
         request.session['success_message'] = 'User role updated successfully'
+
+    return RedirectResponse(url='/admin/users', status_code=303)
+
+
+@web_user_router.post('/admin/users/{user_id}/avatar')
+def admin_update_avatar(request: Request, user_id: int, action: str = Form(...), file: UploadFile | None = File(None), csrf_token: str = Form(...)):
+    current_user = get_web_current_user(request)
+
+    if current_user is None:
+        return RedirectResponse(url='/login', status_code=303)
+
+    verify_csrf(request, csrf_token)
+
+    if not current_user.is_admin():
+        raise HTTPException(status_code=403, detail='Admin access required')
+
+    user = get_user_by_id(user_id)
+
+    if user is None:
+        request.session['error_message'] = 'User not found'
+
+    elif user.user_id == current_user.user_id:
+        request.session['error_message'] = 'Manage your own avatar from your profile'
+
+    elif user.is_admin() and not current_user.is_owner():
+        request.session['error_message'] = 'Cannot manage the avatar of an Admin or Owner'
+
+    elif is_deleted_user(user_id):
+        request.session['error_message'] = 'Cannot manage the avatar of a deleted user'
+
+    elif action == 'delete':
+        success, error = delete_avatar(user_id)
+
+        if error == 'not_configured':
+            request.session['error_message'] = 'Avatar service is unavailable'
+        elif not success:
+            request.session['error_message'] = 'Avatar deletion failed'
+        else:
+            request.session['success_message'] = 'Avatar deleted successfully'
+
+    elif action == 'upload':
+        if file is None:
+            request.session['error_message'] = 'Please choose a photo'
+        else:
+            _, error = save_avatar(user_id, file.file, allow_blocked=True)
+
+            if error == 'too_large':
+                request.session['error_message'] = 'Image must be at most 5 MiB'
+            elif error == 'invalid_image':
+                request.session['error_message'] = 'Invalid image. Please upload JPEG or PNG'
+            elif error == 'not_configured':
+                request.session['error_message'] = 'Avatar service is unavailable'
+            elif error is not None:
+                request.session['error_message'] = 'Avatar upload failed'
+            else:
+                request.session['success_message'] = 'Avatar updated successfully'
+
+    else:
+        request.session['error_message'] = 'Invalid avatar action'
 
     return RedirectResponse(url='/admin/users', status_code=303)
 

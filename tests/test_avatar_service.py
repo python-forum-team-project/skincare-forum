@@ -97,8 +97,29 @@ class SaveAvatar_Should(unittest.TestCase):
         mock_upload.assert_called_once_with(self.image, resource_type='image', public_id='test/avatar-4',
                                            overwrite=True, invalidate=True, timeout=15)
         self.assertEqual((AVATAR_URL, 4), mock_update.call_args.args[1])
+        self.assertIn('is_blocked = FALSE', mock_update.call_args.args[0])
         self.assertTrue(self.image.closed)
         mock_read.assert_not_called()
+
+    def test_savesUrl_forBlockedUserWhenAllowed(self, mock_prepare, mock_config, mock_upload, mock_update, mock_read):
+        mock_prepare.return_value = (self.image, None)
+
+        self.assertEqual((AVATAR_URL, None), avatar_service.save_avatar(4, self.file, allow_blocked=True))
+        sql, params = mock_update.call_args.args
+        self.assertEqual((AVATAR_URL, 4, 'deleted password'), params)
+        self.assertIn('password_hash != ?', sql)
+        self.assertNotIn('is_blocked', sql)
+
+    def test_returnsUrl_whenSameUrlIsAlreadySavedForBlockedUser(self, mock_prepare, mock_config, mock_upload, mock_update, mock_read):
+        mock_prepare.return_value = (self.image, None)
+        mock_update.return_value = 0
+        mock_read.return_value = [(AVATAR_URL,)]
+
+        self.assertEqual((AVATAR_URL, None), avatar_service.save_avatar(4, self.file, allow_blocked=True))
+        sql, params = mock_read.call_args.args
+        self.assertEqual((4, 'deleted password'), params)
+        self.assertIn('password_hash != ?', sql)
+        self.assertNotIn('is_blocked', sql)
 
     def test_returnsValidationError_beforeUpload(self, mock_prepare, mock_config, mock_upload, mock_update, mock_read):
         mock_prepare.return_value = (None, 'invalid_image')

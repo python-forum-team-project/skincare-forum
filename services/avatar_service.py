@@ -54,7 +54,7 @@ def prepare_avatar(file) -> tuple[BytesIO | None, str | None]:
 
     return output, None
 
-def save_avatar(user_id: int, file) -> tuple[str | None, str | None]:
+def save_avatar(user_id: int, file, allow_blocked: bool = False) -> tuple[str | None, str | None]:
     image, error = prepare_avatar(file)
 
     if error is not None:
@@ -80,14 +80,18 @@ def save_avatar(user_id: int, file) -> tuple[str | None, str | None]:
     if not avatar_url:
         return None, 'upload_failed'
 
-    user_avatar = update_query('''UPDATE users SET avatar_url = ? WHERE user_id = ? AND is_blocked = FALSE''',
-                               (avatar_url, user_id )
-                               )
+    if allow_blocked:
+        condition = 'password_hash != ?'
+        params = (user_id, 'deleted password')
+    else:
+        condition = 'is_blocked = FALSE'
+        params = (user_id,)
+
+    user_avatar = update_query(f'UPDATE users SET avatar_url = ? WHERE user_id = ? AND {condition};',
+                               (avatar_url, *params))
 
     if user_avatar == 0:
-        rows = read_query('''SELECT avatar_url FROM users WHERE user_id = ? AND is_blocked = FALSE''',
-                          (user_id,)
-                          )
+        rows = read_query(f'SELECT avatar_url FROM users WHERE user_id = ? AND {condition};', params)
         if not rows or rows[0][0] != avatar_url:
             return None, 'inactive_user'
 

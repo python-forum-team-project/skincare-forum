@@ -424,6 +424,117 @@ class ProfileAvatarTemplate_Should(unittest.TestCase):
         self.assertEqual(4, html.count('name="csrf_token" value="test-csrf"'))
 
 
+@patch('routers.web.web_user_routers.delete_avatar', return_value=(True, None))
+@patch('routers.web.web_user_routers.save_avatar')
+@patch('routers.web.web_user_routers.is_deleted_user', return_value=False)
+@patch('routers.web.web_user_routers.get_user_by_id')
+@patch('routers.web.web_user_routers.get_web_current_user', return_value=make_user(role='admin'))
+class WebAdminAvatar_Should(unittest.TestCase):
+
+    def test_allowsAdminToReplaceModeratorAvatar(self, mock_user, mock_get, mock_deleted, mock_save, mock_delete):
+        mock_get.return_value = make_user(user_id=7, role='moderator')
+        mock_save.return_value = ('https://res.cloudinary.com/test/image/upload/avatar-7.jpg', None)
+        request = make_request()
+
+        with BytesIO(b'image') as file:
+            response = web_user_routers.admin_update_avatar(request, 7, 'upload', UploadFile(file), 'test-csrf')
+            mock_save.assert_called_once_with(7, file, allow_blocked=True)
+
+        self.assertEqual(303, response.status_code)
+        self.assertEqual('/admin/users', response.headers['location'])
+        self.assertEqual('Avatar updated successfully', request.session['success_message'])
+        mock_delete.assert_not_called()
+
+    def test_allowsOwnerToReplaceAnotherOwnerAvatar(self, mock_user, mock_get, mock_deleted, mock_save, mock_delete):
+        mock_user.return_value = make_user(role='owner')
+        mock_get.return_value = make_user(user_id=7, role='owner')
+        mock_save.return_value = ('https://res.cloudinary.com/test/image/upload/avatar-7.jpg', None)
+        request = make_request()
+
+        with BytesIO(b'image') as file:
+            web_user_routers.admin_update_avatar(request, 7, 'upload', UploadFile(file), 'test-csrf')
+            mock_save.assert_called_once_with(7, file, allow_blocked=True)
+
+        self.assertEqual('Avatar updated successfully', request.session['success_message'])
+
+    def test_allowsOwnerToRemoveBlockedAdminAvatar(self, mock_user, mock_get, mock_deleted, mock_save, mock_delete):
+        mock_user.return_value = make_user(role='owner')
+        mock_get.return_value = make_user(user_id=7, role='admin')
+        mock_get.return_value.is_blocked = True
+        request = make_request()
+
+        response = web_user_routers.admin_update_avatar(request, 7, 'delete', None, 'test-csrf')
+
+        self.assertEqual('/admin/users', response.headers['location'])
+        self.assertEqual('Avatar deleted successfully', request.session['success_message'])
+        mock_delete.assert_called_once_with(7)
+        mock_save.assert_not_called()
+
+    def test_rejectsAdminChangingAdminOrOwnerAvatar(self, mock_user, mock_get, mock_deleted, mock_save, mock_delete):
+        for role in ('admin', 'owner'):
+            for action in ('upload', 'delete'):
+                with self.subTest(role=role, action=action), BytesIO(b'image') as file:
+                    mock_get.return_value = make_user(user_id=7, role=role)
+                    request = make_request()
+
+                    web_user_routers.admin_update_avatar(request, 7, action, UploadFile(file), 'test-csrf')
+
+                    self.assertEqual('Cannot manage the avatar of an Admin or Owner', request.session['error_message'])
+
+        mock_save.assert_not_called()
+        mock_delete.assert_not_called()
+
+    def test_rejectsDeletedAccount(self, mock_user, mock_get, mock_deleted, mock_save, mock_delete):
+        mock_get.return_value = make_user(user_id=7)
+        mock_deleted.return_value = True
+        request = make_request()
+
+        web_user_routers.admin_update_avatar(request, 7, 'delete', None, 'test-csrf')
+
+        self.assertEqual('Cannot manage the avatar of a deleted user', request.session['error_message'])
+        mock_save.assert_not_called()
+        mock_delete.assert_not_called()
+
+    def test_rejectsOwnAccount(self, mock_user, mock_get, mock_deleted, mock_save, mock_delete):
+        mock_get.return_value = mock_user.return_value
+        request = make_request()
+
+        web_user_routers.admin_update_avatar(request, 4, 'delete', None, 'test-csrf')
+
+        self.assertEqual('Manage your own avatar from your profile', request.session['error_message'])
+        mock_delete.assert_not_called()
+
+    def test_allowsAdminToReplaceBlockedUserAvatar(self, mock_user, mock_get, mock_deleted, mock_save, mock_delete):
+        mock_get.return_value = make_user(user_id=7)
+        mock_get.return_value.is_blocked = True
+        mock_save.return_value = ('https://res.cloudinary.com/test/image/upload/avatar-7.jpg', None)
+        request = make_request()
+
+        with BytesIO(b'image') as file:
+            web_user_routers.admin_update_avatar(request, 7, 'upload', UploadFile(file), 'test-csrf')
+            mock_save.assert_called_once_with(7, file, allow_blocked=True)
+
+        self.assertEqual('Avatar updated successfully', request.session['success_message'])
+
+    def test_rejectsNonAdmin(self, mock_user, mock_get, mock_deleted, mock_save, mock_delete):
+        mock_user.return_value = make_user(role='moderator')
+
+        with self.assertRaises(HTTPException) as error:
+            web_user_routers.admin_update_avatar(make_request(), 7, 'delete', None, 'test-csrf')
+
+        self.assertEqual(403, error.exception.status_code)
+        mock_get.assert_not_called()
+        mock_delete.assert_not_called()
+
+    def test_rejectsInvalidCsrf(self, mock_user, mock_get, mock_deleted, mock_save, mock_delete):
+        with self.assertRaises(HTTPException) as error:
+            web_user_routers.admin_update_avatar(make_request(), 7, 'delete', None, 'wrong-csrf')
+
+        self.assertEqual(403, error.exception.status_code)
+        mock_get.assert_not_called()
+        mock_delete.assert_not_called()
+
+
 class WebAdmin_Should(unittest.TestCase):
 
     def setUp(self):

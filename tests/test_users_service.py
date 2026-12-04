@@ -657,17 +657,19 @@ class AdminSearchUsers_Should(unittest.TestCase):
         mock_read.assert_not_called()
 
     def test_returnsProfiles_whenUsersAreFound(self, mock_read):
-        mock_read.return_value = [(*PROFILE_ROW, 0)]
+        avatar_url = 'https://res.cloudinary.com/test/image/upload/avatar-4.jpg'
+        mock_read.return_value = [(*PROFILE_ROW, avatar_url, 0)]
 
         result = users_service.admin_search_users(make_user(role='admin'), 'Test', 10, 20)
 
-        self.assertEqual([UserProfile.from_query_result(*PROFILE_ROW)], result)
+        self.assertEqual([UserProfile.from_query_result(*PROFILE_ROW, avatar_url)], result)
         self.assertEqual(('%Test%', '%Test%', '%Test%', '%Test%', 10, 20), mock_read.call_args[0][1])
         sql = mock_read.call_args[0][0]
         self.assertIn('u.username LIKE ?', sql)
         self.assertIn('u.email LIKE ?', sql)
         self.assertIn('u.first_name LIKE ?', sql)
         self.assertIn('u.last_name LIKE ?', sql)
+        self.assertIn('u.avatar_url', sql)
 
     def test_returnsEmptyList_whenNoUsersMatch(self, mock_read):
         mock_read.return_value = []
@@ -683,9 +685,9 @@ class AdminSearchUsers_Should(unittest.TestCase):
 
     def test_returnsActiveBlockedAndDeletedProfiles_whenCurrentUserIsOwner(self, mock_read):
         mock_read.return_value = [
-            (*PROFILE_ROW, 0),
-            (7, 'blocked', 'admin', True, 'Test', 'Blocked', 'blocked@example.com', 0),
-            (8, 'deleted8', 'owner', True, 'Deleted', 'Deleted', 'deleted8@deleted.com', 1),
+            (*PROFILE_ROW, None, 0),
+            (7, 'blocked', 'admin', True, 'Test', 'Blocked', 'blocked@example.com', None, 0),
+            (8, 'deleted8', 'owner', True, 'Deleted', 'Deleted', 'deleted8@deleted.com', None, 1),
         ]
 
         result = users_service.admin_search_users(make_user(role='owner'), '', 20, 0) or []
