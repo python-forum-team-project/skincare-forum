@@ -123,8 +123,7 @@ def get_topic_members(topic_id: int, user: User | None = Depends(auth.get_viewer
 
 @topics_router.post('/{topic_id}/members', response_model=list[TopicMember],
                     status_code=status.HTTP_201_CREATED)
-def add_topic_member(topic_id: int, body: AddMemberRequest,
-                     user: User = Depends(auth.get_current_user)):
+def add_topic_member(topic_id: int, body: AddMemberRequest, user: User = Depends(auth.get_current_user)):
     result = topics_service.add_topic_member(topic_id, user, body.user_id)
 
     if result == errors.TOPIC_NOT_FOUND:
@@ -152,3 +151,20 @@ def add_topic_member(topic_id: int, body: AddMemberRequest,
                             detail='This user is already a member of the topic')
 
     return result
+
+
+@topics_router.delete('/{topic_id}/members/{member_id}', status_code=status.HTTP_204_NO_CONTENT)
+def remove_topic_member(topic_id: int, member_id: int, user: User = Depends(auth.get_current_user)):
+    result = topics_service.remove_topic_member(topic_id, user, member_id)
+
+    if result == errors.TOPIC_NOT_FOUND:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                            detail=f'Topic with ID: ({topic_id}) was not found!')
+
+    if result == errors.CANNOT_MANAGE_MEMBERS:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                            detail='You can only remove yourself unless you are the author or an admin')
+
+    if result == errors.NOT_A_MEMBER:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                            detail=f'User with ID: ({member_id}) is not a member of this topic')

@@ -248,8 +248,23 @@ def add_topic_member(topic_id: int, user: User, new_member_id: int):
     return _fetch_topic_members(topic_id)
 
 
+def remove_topic_member(topic_id: int, user: User, member_id: int):
+    topic = _get_topic_model(topic_id)
+    if not topic:
+        return errors.TOPIC_NOT_FOUND
+    
+    if not permissions.can_remove_member(user, topic, member_id):
+        return errors.CANNOT_MANAGE_MEMBERS
 
+    member_ids = _get_topic_member_ids(topic_id)
 
+    if member_id not in member_ids:
+        return errors.NOT_A_MEMBER
+
+    update_query('''
+    DELETE FROM topic_members 
+    WHERE topic_id = ? AND user_id = ?
+    ''', (topic_id, member_id))
 
 
 
