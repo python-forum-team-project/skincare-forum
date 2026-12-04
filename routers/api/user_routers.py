@@ -1,9 +1,10 @@
-from fastapi import APIRouter, HTTPException, Depends, Query
+from fastapi import APIRouter, HTTPException, Depends, Query, UploadFile, File
 from data.models.user import User, UserProfile, UserUpdate, UserCreate, BlockUpdate, RoleUpdate, LoginData
 from services.users_service import register, login, get_user_profile, update_user_profile, self_delete_user, admin_search_users, admin_set_blocked, admin_set_role, admin_delete_user
 from services.auth_service import create_token
 from common.auth import get_current_user, get_current_admin
 from common.errors import EXISTING_USERNAME_OR_EMAIL
+from services.avatar_service import save_avatar, delete_avatar
 
 
 user_router = APIRouter(prefix='/users', tags=['Users'])
@@ -218,3 +219,41 @@ def admin_change_role(user_id: int, data: RoleUpdate, current_user: User = Depen
             )
 
     return {"message": "User role updated successfully"}
+
+
+@user_router.post('/me/avatar', status_code=200)
+def upload_avatar(file: UploadFile = File(...), current_user: User = Depends(get_current_user)):
+    avatar_url, error = save_avatar(current_user.user_id, file.file)
+
+    if error == 'too_large':
+        raise HTTPException(status_code=413, detail='Image is too large')
+
+    if error == 'invalid_image':
+        raise HTTPException(status_code=422, detail='Invalid image')
+
+    if error == 'not_configured':
+        raise HTTPException(status_code=503, detail='Cloudinary is not configured')
+
+    if error == 'upload_failed':
+        raise HTTPException(status_code=502, detail='Avatar upload failed')
+
+    if error == 'inactive_user':
+        raise HTTPException(status_code=401, detail='User is inactive')
+
+    return {'avatar_url': avatar_url}
+
+
+@user_router.delete('/me/avatar')
+def remove_avatar(current_user: User = Depends(get_current_user)):
+    success, error = delete_avatar(current_user.user_id)
+
+    if error == 'not_found':
+        raise HTTPException(status_code=404, detail='User not found')
+
+    if error == 'not_configured':
+        raise HTTPException(status_code=503, detail='Cloudinary is not configured')
+
+    if not success:
+        raise HTTPException(status_code=500, detail='Avatar deletion failed')
+
+    return {'message': 'Avatar deleted successfully'}

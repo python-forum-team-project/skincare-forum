@@ -2,7 +2,8 @@ from data.models.user import User, UserCreate, UserProfile, UserUpdate, Role, Lo
 from data.database import read_query, insert_query, update_query
 from services.auth_service import hash_password, verify_password
 from mariadb import IntegrityError
-
+from services.avatar_service import delete_avatar
+from logging import warning
 
 def get_user_by_id(user_id: int) -> User | None:
     data = read_query('''SELECT u.user_id, u.username, r.role_name, u.is_blocked
@@ -70,7 +71,7 @@ def login(data: LoginData) -> User | None:
 
 
 def get_user_profile(current_user: User) -> UserProfile | None:
-    profile_data = read_query('''SELECT u.user_id, u.username, r.role_name, u.is_blocked, u.first_name, u.last_name, u.email 
+    profile_data = read_query('''SELECT u.user_id, u.username, r.role_name, u.is_blocked, u.first_name, u.last_name, u.email, u.avatar_url 
                             FROM users u JOIN roles r ON u.role_id = r.role_id 
                             WHERE u.user_id = ?;''',
                          (current_user.user_id, )
@@ -169,12 +170,20 @@ def self_delete_user(current_user: User) -> bool:
                                   (deleted_username, deleted_email, deleted_password, user_id)
                                   )
 
-            return result > 0
-
         except IntegrityError as error:
             if error.errno == 1062:
                 continue
             raise
+
+        if result > 0:
+            avatar_deleted, error = delete_avatar(user_id)
+
+            if not avatar_deleted:
+                warning(f'Failed to delete avatar for user {user_id}: {error}')
+
+            return True
+
+        return False
 
     return False
 
@@ -255,8 +264,8 @@ def admin_delete_user(current_user: User, user_id: int) -> tuple[bool, str | Non
             continue
 
         try:
-            result = update_query('''UPDATE users SET first_name = 'Deleted', last_name = 'Deleted', email = ?, username = ?, password_hash = ?, is_blocked = TRUE 
-                                     WHERE user_id = ? AND password_hash != ?''',
+            result = update_query('''UPDATE users SET first_name = 'Deleted', last_name = 'Deleted', email = ?, username = ?,
+                                         password_hash = ?, is_blocked = TRUE WHERE user_id = ? AND password_hash != ?''',
                                   (deleted_email, deleted_username, deleted_password, user_id, deleted_password)
                                   )
 
@@ -266,12 +275,17 @@ def admin_delete_user(current_user: User, user_id: int) -> tuple[bool, str | Non
 
                 return False, "not_found"
 
-            return True, None
-
         except IntegrityError as error:
             if error.errno == 1062:
                 continue
             raise
+
+        avatar_deleted, error = delete_avatar(user_id)
+
+        if not avatar_deleted:
+            warning(f'Failed to delete avatar for user {user_id}: {error}')
+
+        return True, None
 
     return False, "delete_failed"
 

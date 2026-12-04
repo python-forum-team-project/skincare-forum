@@ -50,12 +50,21 @@ class GetUser_Should(unittest.TestCase):
         self.assertIsNone(users_service.get_user_by_username('unknown'))
 
     def test_returnsProfile_whenUserExists(self, mock_read):
-        mock_read.return_value = [PROFILE_ROW]
+        mock_read.return_value = [(*PROFILE_ROW, None)]
 
         result = users_service.get_user_profile(make_user())
 
         self.assertEqual(UserProfile.from_query_result(*PROFILE_ROW), result)
         self.assertEqual((4,), mock_read.call_args[0][1])
+
+    def test_returnsProfileWithAvatarUrl_whenUserHasAvatar(self, mock_read):
+        avatar_url = 'https://res.cloudinary.com/test/image/upload/avatar-4.jpg'
+        mock_read.return_value = [(*PROFILE_ROW, avatar_url)]
+
+        result = users_service.get_user_profile(make_user())
+
+        self.assertEqual(UserProfile.from_query_result(*PROFILE_ROW, avatar_url), result)
+        self.assertIn('u.avatar_url', mock_read.call_args.args[0])
 
     def test_returnsNone_whenProfileDoesNotExist(self, mock_read):
         mock_read.return_value = []
@@ -228,6 +237,11 @@ class IsDeletedUser_Should(unittest.TestCase):
 @patch('services.users_service.read_query', return_value=[])
 class SelfDeleteUser_Should(unittest.TestCase):
 
+    def setUp(self):
+        avatar_patch = patch('services.users_service.delete_avatar', return_value=(True, None))
+        self.mock_delete_avatar = avatar_patch.start()
+        self.addCleanup(avatar_patch.stop)
+
     def test_anonymizesCurrentUser_whenAccountIsActive(self, mock_read, mock_update):
         mock_update.return_value = 1
 
@@ -236,11 +250,23 @@ class SelfDeleteUser_Should(unittest.TestCase):
         self.assertEqual(('deleted4', 'deleted4@deleted.com', 'deleted password', 4),
                          mock_update.call_args[0][1])
         self.assertIn('is_blocked = TRUE', mock_update.call_args[0][0])
+        self.mock_delete_avatar.assert_called_once_with(4)
 
     def test_returnsFalse_whenNoAccountIsChanged(self, mock_read, mock_update):
         mock_update.return_value = 0
 
         self.assertFalse(users_service.self_delete_user(make_user()))
+        self.mock_delete_avatar.assert_not_called()
+
+    def test_keepsAccountDeleted_whenAvatarCleanupFails(self, mock_read, mock_update):
+        mock_update.return_value = 1
+        self.mock_delete_avatar.return_value = (False, 'delete_failed')
+
+        with self.assertLogs(level='WARNING') as logs:
+            self.assertTrue(users_service.self_delete_user(make_user()))
+
+        self.mock_delete_avatar.assert_called_once_with(4)
+        self.assertIn('Failed to delete avatar for user 4: delete_failed', logs.output[0])
 
     def test_doesNotDeleteLastActiveOwner_whenOtherOwnersAreBlockedOrDeleted(self, mock_read, mock_update):
         mock_read.return_value = [(1,)]
@@ -252,6 +278,7 @@ class SelfDeleteUser_Should(unittest.TestCase):
         self.assertIn('r.role_name = ?', sql)
         self.assertIn('u.is_blocked = FALSE', sql)
         mock_update.assert_not_called()
+        self.mock_delete_avatar.assert_not_called()
 
     def test_deletesOwner_whenAnotherOwnerIsActive(self, mock_read, mock_update):
         mock_read.side_effect = [[(2,)], []]
@@ -383,6 +410,11 @@ class AdminSetBlocked_Should(unittest.TestCase):
 @patch('services.users_service.get_user_by_id')
 class AdminDeleteUser_Should(unittest.TestCase):
 
+    def setUp(self):
+        avatar_patch = patch('services.users_service.delete_avatar', return_value=(True, None))
+        self.mock_delete_avatar = avatar_patch.start()
+        self.addCleanup(avatar_patch.stop)
+
     def test_returnsNotAdmin_whenUserIsModerator(self, mock_get, mock_read, mock_update):
         moderator = make_user(role='moderator')
 
@@ -424,6 +456,19 @@ class AdminDeleteUser_Should(unittest.TestCase):
         self.assertEqual((True, None), users_service.admin_delete_user(make_user(role='admin'), 7))
         self.assertEqual(('deleted7@deleted.com', 'deleted7', 'deleted password', 7, 'deleted password'),
                          mock_update.call_args[0][1])
+        self.mock_delete_avatar.assert_called_once_with(7)
+
+    def test_keepsAdminDeletionSuccessful_whenAvatarCleanupFails(self, mock_get, mock_read, mock_update):
+        mock_get.return_value = make_user(user_id=7)
+        mock_read.side_effect = [[('hashed-password',)], []]
+        mock_update.return_value = 1
+        self.mock_delete_avatar.return_value = (False, 'delete_failed')
+
+        with self.assertLogs(level='WARNING') as logs:
+            self.assertEqual((True, None), users_service.admin_delete_user(make_user(role='admin'), 7))
+
+        self.mock_delete_avatar.assert_called_once_with(7)
+        self.assertIn('Failed to delete avatar for user 7: delete_failed', logs.output[0])
 
     def test_anonymizesAdmin_whenCurrentUserIsOwner(self, mock_get, mock_read, mock_update):
         mock_get.return_value = make_user(user_id=7, role='admin')
@@ -452,6 +497,7 @@ class AdminDeleteUser_Should(unittest.TestCase):
 
         self.assertEqual((False, 'deleted_user'), users_service.admin_delete_user(make_user(role='owner'), 7))
         mock_update.assert_not_called()
+        self.mock_delete_avatar.assert_not_called()
 
     def test_returnsDeletedUser_whenUpdateChangesNoRowsAndUserIsDeleted(self, mock_get, mock_read, mock_update):
         mock_get.return_value = make_user(user_id=7)
