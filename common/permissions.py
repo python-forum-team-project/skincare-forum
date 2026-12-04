@@ -66,3 +66,12 @@ def can_edit_reply(user: User, reply: Reply) -> bool:
 def can_delete_reply(user: User, reply: Reply) -> bool:
     return (user is not None
             and (user.is_admin() or user.user_id == reply.author_id))
+
+def can_change_privacy(user: User, topic: Topic) -> bool:
+    return user.is_admin() or (user.user_id == topic.author_id and not user.is_blocked and not topic.is_locked)
+
+def can_manage_members(user: User, topic: Topic) -> bool:
+    return user.is_admin() or (user.user_id == topic.author_id and not user.is_blocked and not topic.is_locked)
+
+def can_remove_member(user: User, topic: Topic, target_user_id: int) -> bool:
+    return user.is_admin() or (user.user_id == topic.author_id and not user.is_blocked and not topic.is_locked) or user.user_id == target_user_id

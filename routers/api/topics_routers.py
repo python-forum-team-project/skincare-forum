@@ -1,6 +1,6 @@
 from fastapi import APIRouter, HTTPException, status, Depends, Query
 from services import topics_service
-from data.models.topics import TopicCreate, TopicUpdate, TopicLock, TopicListItem
+from data.models.topics import TopicCreate, TopicUpdate, TopicLock, TopicListItem, TopicPrivacy, TopicMember, AddMemberRequest
 from data.models.user import User
 from common import errors, auth
 from typing import Literal
@@ -71,6 +71,19 @@ def set_topic_lock(topic_id: int, lock: TopicLock, user: User = Depends(auth.get
     return result
 
 
+@topics_router.put('/{topic_id}/privacy')
+def set_topic_privacy(topic_id: int, privacy: TopicPrivacy, user: User = Depends(auth.get_current_user)):
+    result = topics_service.set_topic_privacy(topic_id, privacy.is_private, user)
+
+    if result == errors.TOPIC_NOT_FOUND:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f'Topic with ID: ({topic_id}) was not found!')
+
+    if result == errors.CANNOT_CHANGE_PRIVACY:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail='Only authors and admins can change privacy')
+
+    return result
+
+
 @topics_router.get('', response_model=list[TopicListItem])
 def get_all_topics(
     search: str | None = None,
@@ -81,5 +94,61 @@ def get_all_topics(
 
 ):
     result = topics_service.get_all_topics(search=search, sort=sort, page=page, limit=limit, user=user)
+
+    return result
+
+
+@topics_router.get('/{topic_id}/members', response_model=list[TopicMember])
+def get_topic_members(topic_id: int, user: User | None = Depends(auth.get_viewer)):
+    result = topics_service.get_topic_members(topic_id, user)
+
+    if result == errors.TOPIC_NOT_FOUND:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                            detail=f'Topic with ID: ({topic_id}) was not found!')
+
+    if result == errors.TOPIC_IS_PUBLIC:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
+                            detail='This topic is public')
+
+    if result == errors.LOGIN_REQUIRED:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED,
+                            detail='Log in to view this topic')
+
+    if result == errors.CANNOT_VIEW_TOPIC:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                            detail='This topic is private')
+
+    return result
+
+
+@topics_router.post('/{topic_id}/members', response_model=list[TopicMember],
+                    status_code=status.HTTP_201_CREATED)
+def add_topic_member(topic_id: int, body: AddMemberRequest,
+                     user: User = Depends(auth.get_current_user)):
+    result = topics_service.add_topic_member(topic_id, user, body.user_id)
+
+    if result == errors.TOPIC_NOT_FOUND:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                            detail=f'Topic with ID: ({topic_id}) was not found!')
+
+    if result == errors.TOPIC_IS_PUBLIC:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
+                            detail='Members can only be added to private topics')
+
+    if result == errors.CANNOT_MANAGE_MEMBERS:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                            detail='Only the author or an admin can add members')
+
+    if result == errors.USER_NOT_FOUND:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                            detail=f'User with ID: ({body.user_id}) was not found!')
+
+    if result == errors.AUTHOR_IS_ALREADY_A_MEMBER:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
+                            detail='The author already has access to their topic')
+
+    if result == errors.ALREADY_A_MEMBER:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                            detail='This user is already a member of the topic')
 
     return result
