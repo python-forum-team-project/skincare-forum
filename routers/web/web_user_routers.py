@@ -10,7 +10,7 @@ from services.auth_service import create_token, EXPIRE_MINUTES
 from common.auth import get_web_current_user
 from common.csrf import csrf_context, verify_csrf
 from services.avatar_service import save_avatar, delete_avatar
-from services.users_service import get_user_by_id, is_deleted_user
+from services.users_service import check_admin_avatar_access
 
 web_user_router = APIRouter(tags=['Web Users'])
 templates = Jinja2Templates(directory='templates', context_processors=[csrf_context])
@@ -347,21 +347,21 @@ def admin_update_avatar(request: Request, user_id: int, action: str = Form(...),
 
     verify_csrf(request, csrf_token)
 
-    if not current_user.is_admin():
+    error = check_admin_avatar_access(current_user, user_id)
+
+    if error == 'not_admin':
         raise HTTPException(status_code=403, detail='Admin access required')
 
-    user = get_user_by_id(user_id)
-
-    if user is None:
+    if error == 'not_found':
         request.session['error_message'] = 'User not found'
 
-    elif user.user_id == current_user.user_id:
+    elif error == 'self_change':
         request.session['error_message'] = 'Manage your own avatar from your profile'
 
-    elif user.is_admin() and not current_user.is_owner():
+    elif error == 'invalid_change':
         request.session['error_message'] = 'Cannot manage the avatar of an Admin or Owner'
 
-    elif is_deleted_user(user_id):
+    elif error == 'deleted_user':
         request.session['error_message'] = 'Cannot manage the avatar of a deleted user'
 
     elif action == 'delete':

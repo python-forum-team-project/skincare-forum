@@ -330,6 +330,27 @@ def admin_set_role(current_user: User, user_id: int, role_name: str) -> tuple[bo
     return True, None
 
 
+def check_admin_avatar_access(current_user: User, user_id: int) -> str | None:
+    if not current_user.is_admin():
+        return 'not_admin'
+
+    user = get_user_by_id(user_id)
+
+    if user is None:
+        return 'not_found'
+
+    if user.user_id == current_user.user_id:
+        return 'self_change'
+
+    if user.is_admin() and not current_user.is_owner():
+        return 'invalid_change'
+
+    if is_deleted_user(user_id):
+        return 'deleted_user'
+
+    return None
+
+
 def admin_search_users(current_user: User, search: str, limit: int, offset: int) -> list[UserProfile] | None:
     if not current_user.is_admin():
         return None
