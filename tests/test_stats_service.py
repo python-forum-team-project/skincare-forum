@@ -5,38 +5,44 @@ from datetime import datetime
 with patch.dict('os.environ', {'JWT_SECRET': 'test-secret'}):
     from services import stats_service
     from routers.web import web_home_routers
+from data.models.user import User
 
 
 NOW = datetime(2026, 11, 24, 12, 0, 0)
 
 
 @patch('services.stats_service.get_replies_count')
+@patch('services.stats_service.get_online_users_count')
 @patch('services.stats_service.get_topics_count')
 @patch('services.stats_service.get_active_users_count')
 @patch('services.stats_service.get_all_users_count')
 class GetHomeStats_Should(unittest.TestCase):
 
-    def test_returnsCounts_fromAllServices(self, mock_users, mock_active, mock_topics, mock_replies):
+    def test_returnsCounts_fromAllServices(self, mock_users, mock_active, mock_topics, mock_online, mock_replies):
         mock_users.return_value = 12
         mock_active.return_value = 8
         mock_topics.return_value = 5
         mock_replies.return_value = 20
+        mock_online.return_value = 2
 
         result = stats_service.get_home_stats()
 
-        self.assertEqual({'users': 12, 'active_users': 8, 'topics': 5, 'replies': 20}, result)
+        self.assertEqual({'users': 12, 'active_users': 8, 'topics': 5, 'replies': 20, 'online_users': 2}, result)
         mock_users.assert_called_once_with()
         mock_active.assert_called_once_with()
         mock_topics.assert_called_once_with()
         mock_replies.assert_called_once_with()
+        mock_online.assert_called_once_with()
 
-    def test_returnsZeros_whenForumIsEmpty(self, mock_users, mock_active, mock_topics, mock_replies):
+    def test_returnsZeros_whenForumIsEmpty(self, mock_users, mock_active, mock_topics, mock_online, mock_replies):
         mock_users.return_value = 0
         mock_active.return_value = 0
         mock_topics.return_value = 0
         mock_replies.return_value = 0
+        mock_online.return_value = 0
 
-        self.assertEqual({'users': 0, 'active_users': 0, 'topics': 0, 'replies': 0}, stats_service.get_home_stats())
+        self.assertEqual({'users': 0, 'active_users': 0, 'topics': 0, 'replies': 0, 'online_users': 0},
+                         stats_service.get_home_stats())
 
 
 class HomeRouters_Should(unittest.TestCase):
@@ -49,7 +55,7 @@ class HomeRouters_Should(unittest.TestCase):
     def test_passesStatsAndTopicsAndUser_toHomeTemplate(self, mock_stats, mock_recent, mock_popular,
                                                       mock_user, mock_templates):
         request = Mock()
-        mock_stats.return_value = {'users': 5, 'topics': 2, 'active_users': 4, 'replies': 8}
+        mock_stats.return_value = {'users': 5, 'topics': 2, 'active_users': 4, 'replies': 8, 'online_users': 1}
         mock_recent.return_value = [{'topic_id': 1, 'title': 'Best SPF', 'author': 'anna', 'created_at': NOW}]
         mock_popular.return_value = [{'topic_id': 2, 'title': 'Daily routine', 'author': 'maria',
                                      'created_at': NOW, 'replies_count': 5}]
@@ -66,6 +72,45 @@ class HomeRouters_Should(unittest.TestCase):
         mock_recent.assert_called_once_with()
         mock_popular.assert_called_once_with()
         mock_user.assert_called_once_with(request)
+
+    def test_homeTemplateShowsInitialOnlineCount(self):
+        template = web_home_routers.templates.get_template('index.html')
+        html = template.render(stats={'online_users': 3}, url_for=lambda name, path: '/static' + path)
+
+        self.assertIn('id="online-users">3</p>', html)
+
+
+class OnlineUsers_Should(unittest.TestCase):
+
+    @patch('routers.web.web_home_routers.get_online_users_count', return_value=2)
+    @patch('common.auth.update_last_seen')
+    def test_returnsOnlineCount_withoutUpdatingActivityForGuest(self, mock_seen, mock_count):
+        request = Mock()
+        request.cookies = {}
+
+        self.assertEqual({'online_users': 2}, web_home_routers.online_users(request))
+        mock_seen.assert_not_called()
+        mock_count.assert_called_once_with()
+
+    @patch('routers.web.web_home_routers.get_online_users_count')
+    @patch('common.auth.update_last_seen')
+    @patch('common.auth.is_session_valid', return_value=True)
+    @patch('common.auth.get_user_by_id')
+    @patch('common.auth.get_session_from_token', return_value=(4, 'session-id'))
+    def test_updatesCurrentUserActivity_beforeCountingOnlineUsers(self, mock_token, mock_get, mock_valid,
+                                                                  mock_seen, mock_count):
+        request = Mock()
+        request.cookies = {'access_token': 'test-token'}
+        mock_get.return_value = User(user_id=4, username='test_user', role_name='user', is_blocked=False)
+
+        def count_after_update():
+            mock_seen.assert_called_once_with(4, 'session-id')
+            return 1
+
+        mock_count.side_effect = count_after_update
+
+        self.assertEqual({'online_users': 1}, web_home_routers.online_users(request))
+        mock_count.assert_called_once_with()
 
 
 class StatsTopics_Should(unittest.TestCase):

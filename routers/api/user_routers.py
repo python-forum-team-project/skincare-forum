@@ -1,11 +1,13 @@
 from fastapi import APIRouter, HTTPException, Depends, Query, UploadFile, File
+from fastapi.security import HTTPAuthorizationCredentials
 from data.models.user import User, UserProfile, UserUpdate, UserCreate, BlockUpdate, RoleUpdate, LoginData
 from services.users_service import register, login, get_user_profile, update_user_profile, self_delete_user, admin_search_users, admin_set_blocked, admin_set_role, admin_delete_user
-from services.auth_service import create_token
-from common.auth import get_current_user, get_current_admin
+from services.auth_service import create_token, get_session_from_token
+from common.auth import get_current_user, get_current_admin, bearer_scheme, get_viewer
 from common.errors import EXISTING_USERNAME_OR_EMAIL
 from services.avatar_service import save_avatar, delete_avatar
 from services.users_service import check_admin_avatar_access
+from services.sessions_service import delete_session, get_online_users_count
 
 
 user_router = APIRouter(prefix='/users', tags=['Users'])
@@ -34,10 +36,33 @@ def login_user(data: LoginData) -> dict:
             detail='Invalid username or password'
         )
 
-    token = create_token(logged_or_not.user_id)
+    token, error = create_token(logged_or_not.user_id)
+
+    if error == 'already_logged_in':
+        raise HTTPException(status_code=409, detail='User is already logged in')
+
+    if token is None:
+        raise HTTPException(status_code=500, detail='Could not create session')
 
     return {'access_token' : token,
             'token_type' : 'bearer'}
+
+
+@user_router.post('/logout', status_code=200)
+def logout_user(credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme)) -> dict:
+    if credentials is None:
+        raise HTTPException(401, 'Not authenticated')
+
+    session = get_session_from_token(credentials.credentials)
+
+    if session is None:
+        raise HTTPException(401, 'Invalid or expired token')
+
+    user_id, session_id = session
+
+    delete_session(user_id, session_id)
+
+    return {'message': 'Successfully logged out'}
 
 
 @user_router.get('/me', response_model=UserProfile , status_code=200)
@@ -336,3 +361,8 @@ def admin_remove_avatar(user_id: int, current_user: User = Depends(get_current_a
         raise HTTPException(status_code=500, detail='Avatar deletion failed')
 
     return {'message': 'Avatar deleted successfully'}
+
+
+@user_router.get('/online', status_code=200)
+def online_users(current_user: User | None = Depends(get_viewer)) -> dict:
+    return {'online_users': get_online_users_count()}

@@ -241,6 +241,9 @@ class SelfDeleteUser_Should(unittest.TestCase):
         avatar_patch = patch('services.users_service.delete_avatar', return_value=(True, None))
         self.mock_delete_avatar = avatar_patch.start()
         self.addCleanup(avatar_patch.stop)
+        sessions_patch = patch('services.users_service.delete_user_sessions', return_value=True)
+        self.mock_delete_sessions = sessions_patch.start()
+        self.addCleanup(sessions_patch.stop)
 
     def test_anonymizesCurrentUser_whenAccountIsActive(self, mock_read, mock_update):
         mock_update.return_value = 1
@@ -251,12 +254,14 @@ class SelfDeleteUser_Should(unittest.TestCase):
                          mock_update.call_args[0][1])
         self.assertIn('is_blocked = TRUE', mock_update.call_args[0][0])
         self.mock_delete_avatar.assert_called_once_with(4)
+        self.mock_delete_sessions.assert_called_once_with(4)
 
     def test_returnsFalse_whenNoAccountIsChanged(self, mock_read, mock_update):
         mock_update.return_value = 0
 
         self.assertFalse(users_service.self_delete_user(make_user()))
         self.mock_delete_avatar.assert_not_called()
+        self.mock_delete_sessions.assert_not_called()
 
     def test_keepsAccountDeleted_whenAvatarCleanupFails(self, mock_read, mock_update):
         mock_update.return_value = 1
@@ -279,6 +284,7 @@ class SelfDeleteUser_Should(unittest.TestCase):
         self.assertIn('u.is_blocked = FALSE', sql)
         mock_update.assert_not_called()
         self.mock_delete_avatar.assert_not_called()
+        self.mock_delete_sessions.assert_not_called()
 
     def test_deletesOwner_whenAnotherOwnerIsActive(self, mock_read, mock_update):
         mock_read.side_effect = [[(2,)], []]
@@ -298,6 +304,9 @@ class AdminSetBlocked_Should(unittest.TestCase):
         read_patch = patch('services.users_service.read_query', return_value=[('hashed-password',)])
         read_patch.start()
         self.addCleanup(read_patch.stop)
+        sessions_patch = patch('services.users_service.delete_user_sessions', return_value=True)
+        self.mock_delete_sessions = sessions_patch.start()
+        self.addCleanup(sessions_patch.stop)
 
     def test_returnsNotAdmin_whenUserIsNotAdmin(self, mock_get, mock_update):
         self.assertEqual((False, 'not_admin'), users_service.admin_set_blocked(make_user(), 7, True))
@@ -321,6 +330,7 @@ class AdminSetBlocked_Should(unittest.TestCase):
 
         self.assertEqual((True, None), users_service.admin_set_blocked(make_user(role='admin'), 7, True))
         self.assertEqual((True, 7, 'deleted password'), mock_update.call_args[0][1])
+        self.mock_delete_sessions.assert_called_once_with(7)
 
     def test_unblocksUser_whenUserIsBlocked(self, mock_get, mock_update):
         mock_get.return_value = make_user(user_id=7, is_blocked=True)
@@ -328,18 +338,21 @@ class AdminSetBlocked_Should(unittest.TestCase):
 
         self.assertEqual((True, None), users_service.admin_set_blocked(make_user(role='admin'), 7, False))
         self.assertEqual((False, 7, 'deleted password'), mock_update.call_args[0][1])
+        self.mock_delete_sessions.assert_not_called()
 
     def test_doesNotUpdate_whenStatusIsAlreadyTheSame(self, mock_get, mock_update):
         mock_get.return_value = make_user(user_id=7, is_blocked=True)
 
         self.assertEqual((True, None), users_service.admin_set_blocked(make_user(role='admin'), 7, True))
         mock_update.assert_not_called()
+        self.mock_delete_sessions.assert_called_once_with(7)
 
     def test_returnsNotFound_whenUpdateChangesNoRows(self, mock_get, mock_update):
         mock_get.return_value = make_user(user_id=7)
         mock_update.return_value = 0
 
         self.assertEqual((False, 'not_found'), users_service.admin_set_blocked(make_user(role='admin'), 7, True))
+        self.mock_delete_sessions.assert_not_called()
 
     def test_returnsInvalidChange_whenAdminBlocksAdminOrOwner(self, mock_get, mock_update):
         admin = make_user(role='admin')
@@ -414,6 +427,9 @@ class AdminDeleteUser_Should(unittest.TestCase):
         avatar_patch = patch('services.users_service.delete_avatar', return_value=(True, None))
         self.mock_delete_avatar = avatar_patch.start()
         self.addCleanup(avatar_patch.stop)
+        sessions_patch = patch('services.users_service.delete_user_sessions', return_value=True)
+        self.mock_delete_sessions = sessions_patch.start()
+        self.addCleanup(sessions_patch.stop)
 
     def test_returnsNotAdmin_whenUserIsModerator(self, mock_get, mock_read, mock_update):
         moderator = make_user(role='moderator')
@@ -457,6 +473,7 @@ class AdminDeleteUser_Should(unittest.TestCase):
         self.assertEqual(('deleted7@deleted.com', 'deleted7', 'deleted password', 7, 'deleted password'),
                          mock_update.call_args[0][1])
         self.mock_delete_avatar.assert_called_once_with(7)
+        self.mock_delete_sessions.assert_called_once_with(7)
 
     def test_keepsAdminDeletionSuccessful_whenAvatarCleanupFails(self, mock_get, mock_read, mock_update):
         mock_get.return_value = make_user(user_id=7)
@@ -498,6 +515,7 @@ class AdminDeleteUser_Should(unittest.TestCase):
         self.assertEqual((False, 'deleted_user'), users_service.admin_delete_user(make_user(role='owner'), 7))
         mock_update.assert_not_called()
         self.mock_delete_avatar.assert_not_called()
+        self.mock_delete_sessions.assert_not_called()
 
     def test_returnsDeletedUser_whenUpdateChangesNoRowsAndUserIsDeleted(self, mock_get, mock_read, mock_update):
         mock_get.return_value = make_user(user_id=7)

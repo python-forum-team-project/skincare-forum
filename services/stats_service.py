@@ -2,6 +2,7 @@ from services.users_service import get_all_users_count, get_active_users_count
 from services.topics_service import get_topics_count
 from services.replies_service import get_replies_count
 from data.database import read_query
+from services.sessions_service import get_online_users_count
 
 
 def get_home_stats() -> dict:
@@ -9,7 +10,8 @@ def get_home_stats() -> dict:
         'users': get_all_users_count(),
         'active_users': get_active_users_count(),
         'topics': get_topics_count(),
-        'replies': get_replies_count()
+        'replies': get_replies_count(),
+        'online_users': get_online_users_count()
     }
 
 

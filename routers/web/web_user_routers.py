@@ -6,11 +6,12 @@ from data.models.user import UserCreate, LoginData, UserUpdate
 from fastapi import Form
 from pydantic import ValidationError
 from common.errors import EXISTING_USERNAME_OR_EMAIL
-from services.auth_service import create_token, EXPIRE_MINUTES
+from services.auth_service import create_token, EXPIRE_MINUTES, get_session_from_token
 from common.auth import get_web_current_user
 from common.csrf import csrf_context, verify_csrf
 from services.avatar_service import save_avatar, delete_avatar
 from services.users_service import check_admin_avatar_access
+from services.sessions_service import delete_session, get_online_user_ids
 
 web_user_router = APIRouter(tags=['Web Users'])
 templates = Jinja2Templates(directory='templates', context_processors=[csrf_context])
@@ -62,7 +63,18 @@ def login_user(request: Request, username: str = Form(...), password: str = Form
         return templates.TemplateResponse(request=request, name='login.html',
                                           context={'error': 'Invalid username or password', 'current_user': None, 'csrf_token': csrf_token}, status_code=401)
 
-    token = create_token(logged_or_not.user_id)
+    token, error = create_token(logged_or_not.user_id)
+
+    if error == 'already_logged_in':
+        return templates.TemplateResponse(request=request, name='login.html',
+                                          context={'error': 'You are already logged in on another device',
+                                                   'current_user': None, 'csrf_token': csrf_token}, status_code=409)
+
+    if token is None:
+        return templates.TemplateResponse(request=request, name='login.html',
+                                          context={'error': 'Could not create session', 'current_user': None,
+                                                   'csrf_token': csrf_token}, status_code=500)
+
     response = RedirectResponse(url='/',status_code=303)
     response.set_cookie(key='access_token', value=token, httponly=True, secure=False, samesite='lax', max_age=EXPIRE_MINUTES * 60)
 
@@ -70,8 +82,18 @@ def login_user(request: Request, username: str = Form(...), password: str = Form
 
 
 @web_user_router.post('/logout')
-def logout_user(request: Request, csrf_token: str = Form(...)):
+def logout(request: Request, csrf_token: str = Form(...)):
     verify_csrf(request, csrf_token)
+
+    token = request.cookies.get('access_token')
+
+    if token:
+        session = get_session_from_token(token)
+
+        if session is not None:
+            user_id, session_id = session
+
+            delete_session(user_id, session_id)
 
     response = RedirectResponse(url='/', status_code=303)
     response.delete_cookie(key='access_token')
@@ -190,11 +212,20 @@ def admin_search(request: Request, search: str = '', limit: int = Query(20, ge=1
         )
 
     result = admin_search_users(current_user, search, limit, offset)
+
+    user_ids = []
+
+    if result is not None:
+        for user in result:
+            user_ids.append(user.user_id)
+
+    online_user_ids = get_online_user_ids(user_ids)
+
     message = request.session.pop('success_message', None)
     error_message = request.session.pop('error_message', None)
 
     return templates.TemplateResponse(request=request, name='admin_panel.html',
-                                      context={'error': error_message, 'message': message, 'current_user': current_user, 'result': result, 'search': search, 'limit': limit, 'offset': offset})
+                                      context={'error': error_message, 'message': message, 'current_user': current_user, 'result': result, 'search': search, 'limit': limit, 'offset': offset, 'online_user_ids': online_user_ids})
 
 
 @web_user_router.post('/admin/users/{user_id}/delete')

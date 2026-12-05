@@ -37,6 +37,11 @@
             </div>
 
             <div class="grid-item-index">
+                <h2>Online Users</h2>
+                <p class="stat-number" id="online-users">{{ stats.online_users }}</p>
+            </div>
+
+            <div class="grid-item-index">
                 <h2>Topics</h2>
                 <p class="stat-number">{{ stats.topics }}</p>
             </div>
@@ -92,5 +97,25 @@
     </main>
 
     {{ load_footer() }}
+
+    <script>
+        const onlineUsers = document.getElementById('online-users');
+
+        async function updateOnlineUsers() {
+            try {
+                const response = await fetch('/online', {cache: 'no-store'});
+                if (response.ok) {
+                    const stats = await response.json();
+                    if (Number.isInteger(stats.online_users) && stats.online_users >= 0) {
+                        onlineUsers.textContent = stats.online_users;
+                    }
+                }
+            } catch {
+                // Keep the last count until the next heartbeat.
+            }
+        }
+
+        setInterval(updateOnlineUsers, 30000);
+    </script>
 </body>
 </html>

@@ -74,3 +74,22 @@ def get_online_users_count() -> int:
                               )
 
     return online_users[0][0]
+
+
+def get_online_user_ids(user_ids: list[int]) -> set[int]:
+    if not user_ids:
+        return set()
+
+    placeholders = ', '.join(['?'] * len(user_ids))
+    parameters = (ONLINE_TIMEOUT_MINUTES,) + tuple(user_ids)
+
+    online_users = read_query(f'''SELECT s.user_id FROM user_sessions s JOIN users u ON s.user_id = u.user_id WHERE s.expires_at > UTC_TIMESTAMP() AND s.last_seen > UTC_TIMESTAMP() - INTERVAL ? MINUTE AND u.is_blocked = FALSE AND s.user_id IN ({placeholders})''',
+                              parameters
+                              )
+
+    result = set()
+
+    for row in online_users:
+        result.add(row[0])
+
+    return result

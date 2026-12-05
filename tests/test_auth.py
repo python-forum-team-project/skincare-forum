@@ -13,40 +13,56 @@ def make_user(role='user', is_blocked=False):
 
 
 @patch('common.auth.get_user_by_id')
-@patch('common.auth.get_user_id_from_token')
+@patch('common.auth.get_session_from_token')
+@patch('common.auth.is_session_valid', return_value=True)
+@patch('common.auth.update_last_seen')
 class ResolveUser_Should(unittest.TestCase):
 
-    def test_returnsNone_whenTokenIsMissing(self, mock_token, mock_get):
+    def test_returnsNone_whenTokenIsMissing(self, mock_seen, mock_valid, mock_token, mock_get):
         self.assertIsNone(auth.resolve_user(None))
         mock_token.assert_not_called()
         mock_get.assert_not_called()
 
-    def test_returnsNone_whenTokenIsInvalid(self, mock_token, mock_get):
+    def test_returnsNone_whenTokenIsInvalid(self, mock_seen, mock_valid, mock_token, mock_get):
         mock_token.return_value = None
 
         self.assertIsNone(auth.resolve_user('invalid-token'))
         mock_get.assert_not_called()
+        mock_seen.assert_not_called()
 
-    def test_returnsNone_whenUserDoesNotExist(self, mock_token, mock_get):
-        mock_token.return_value = 4
+    def test_returnsNone_whenUserDoesNotExist(self, mock_seen, mock_valid, mock_token, mock_get):
+        mock_token.return_value = (4, 'session-id')
         mock_get.return_value = None
 
         self.assertIsNone(auth.resolve_user('test-token'))
         mock_get.assert_called_once_with(4)
 
-    def test_returnsNone_whenUserIsBlocked(self, mock_token, mock_get):
-        mock_token.return_value = 4
+    def test_returnsNone_whenUserIsBlocked(self, mock_seen, mock_valid, mock_token, mock_get):
+        mock_token.return_value = (4, 'session-id')
         mock_get.return_value = make_user(is_blocked=True)
 
         self.assertIsNone(auth.resolve_user('test-token'))
+        mock_valid.assert_not_called()
+        mock_seen.assert_not_called()
 
-    def test_returnsCurrentUser_whenTokenAndUserAreValid(self, mock_token, mock_get):
-        mock_token.return_value = 4
+    def test_returnsNone_whenSessionIsNoLongerValid(self, mock_seen, mock_valid, mock_token, mock_get):
+        mock_token.return_value = (4, 'session-id')
+        mock_get.return_value = make_user()
+        mock_valid.return_value = False
+
+        self.assertIsNone(auth.resolve_user('test-token'))
+        mock_valid.assert_called_once_with(4, 'session-id')
+        mock_seen.assert_not_called()
+
+    def test_returnsCurrentUser_whenTokenAndUserAreValid(self, mock_seen, mock_valid, mock_token, mock_get):
+        mock_token.return_value = (4, 'session-id')
         mock_get.return_value = make_user()
 
         self.assertEqual(make_user(), auth.resolve_user('test-token'))
         mock_token.assert_called_once_with('test-token')
         mock_get.assert_called_once_with(4)
+        mock_valid.assert_called_once_with(4, 'session-id')
+        mock_seen.assert_called_once_with(4, 'session-id')
 
 
 @patch('common.auth.resolve_user')
@@ -76,6 +92,21 @@ class GetCurrentUser_Should(unittest.TestCase):
         mock_resolve.assert_called_once_with('test-token')
 
 
+@patch('common.auth.resolve_user')
+class GetViewer_Should(unittest.TestCase):
+
+    def test_returnsNone_whenCredentialsAreMissing(self, mock_resolve):
+        self.assertIsNone(auth.get_viewer(None))
+        mock_resolve.assert_not_called()
+
+    def test_resolvesViewer_whenCredentialsArePresent(self, mock_resolve):
+        mock_resolve.return_value = make_user()
+        credentials = HTTPAuthorizationCredentials(scheme='Bearer', credentials='test-token')
+
+        self.assertEqual(make_user(), auth.get_viewer(credentials))
+        mock_resolve.assert_called_once_with('test-token')
+
+
 class GetCurrentAdmin_Should(unittest.TestCase):
 
     def test_returnsAdmin_whenUserIsAdmin(self):
@@ -83,9 +114,11 @@ class GetCurrentAdmin_Should(unittest.TestCase):
 
         self.assertEqual(admin, auth.get_current_admin(admin))
 
-    @patch('common.auth.get_user_id_from_token', return_value=4)
+    @patch('common.auth.update_last_seen')
+    @patch('common.auth.is_session_valid', return_value=True)
+    @patch('common.auth.get_session_from_token', return_value=(4, 'session-id'))
     @patch('common.auth.get_user_by_id')
-    def test_returnsOwner_whenBearerTokenIsValid(self, mock_get, mock_token):
+    def test_returnsOwner_whenBearerTokenIsValid(self, mock_get, mock_token, mock_valid, mock_seen):
         owner = make_user(role='owner')
         mock_get.return_value = owner
         credentials = HTTPAuthorizationCredentials(scheme='Bearer', credentials='test-token')
@@ -95,8 +128,10 @@ class GetCurrentAdmin_Should(unittest.TestCase):
         self.assertEqual(owner, auth.get_current_admin(current_user))
         mock_token.assert_called_once_with('test-token')
         mock_get.assert_called_once_with(4)
+        mock_valid.assert_called_once_with(4, 'session-id')
+        mock_seen.assert_called_once_with(4, 'session-id')
 
-    @patch('common.auth.get_user_id_from_token', return_value=4)
+    @patch('common.auth.get_session_from_token', return_value=(4, 'session-id'))
     @patch('common.auth.get_user_by_id')
     def test_raises401_whenBearerTokenBelongsToBlockedOwner(self, mock_get, mock_token):
         mock_get.return_value = make_user(role='owner', is_blocked=True)
@@ -142,22 +177,27 @@ class GetWebCurrentUser_Should(unittest.TestCase):
         mock_resolve.assert_called_once_with(None)
 
 
-@patch('common.auth.get_user_id_from_token', return_value=4)
+@patch('common.auth.update_last_seen')
+@patch('common.auth.is_session_valid', return_value=True)
+@patch('common.auth.get_session_from_token', return_value=(4, 'session-id'))
 @patch('services.users_service.read_query')
 class GetWebOwner_Should(unittest.TestCase):
 
-    def test_returnsOwner_whenCookieTokenIsValid(self, mock_read, mock_token):
+    def test_returnsOwner_whenCookieTokenIsValid(self, mock_read, mock_token, mock_valid, mock_seen):
         mock_read.return_value = [(4, 'test_user', 'owner', False)]
         request = Mock()
         request.cookies = {'access_token': 'cookie-token'}
 
         self.assertEqual(make_user(role='owner'), auth.get_web_current_user(request))
         mock_token.assert_called_once_with('cookie-token')
+        mock_valid.assert_called_once_with(4, 'session-id')
+        mock_seen.assert_called_once_with(4, 'session-id')
 
-    def test_returnsNone_whenCookieTokenBelongsToDeletedOwner(self, mock_read, mock_token):
+    def test_returnsNone_whenCookieTokenBelongsToDeletedOwner(self, mock_read, mock_token, mock_valid, mock_seen):
         mock_read.return_value = [(4, 'deleted4', 'owner', True)]
         request = Mock()
         request.cookies = {'access_token': 'cookie-token'}
 
         self.assertIsNone(auth.get_web_current_user(request))
         mock_token.assert_called_once_with('cookie-token')
+        mock_seen.assert_not_called()
