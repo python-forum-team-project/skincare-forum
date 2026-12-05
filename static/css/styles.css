@@ -386,11 +386,46 @@ footer p:first-child {
     margin-top: 8px;
 }
 
-.admin-avatar input[type="file"] {
-    display: block;
+.admin-avatar button:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+.admin-avatar .photo-picker {
     width: 190px;
+    max-width: 100%;
     margin-bottom: 5px;
-    font: inherit;
+}
+
+.photo-picker input[type="file"] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    border: 0;
+    clip-path: inset(50%);
+}
+
+.photo-picker label.button-link {
+    display: inline-block;
+    margin-bottom: 5px;
+    font-weight: normal;
+}
+
+.admin-avatar .photo-picker label.button-link {
+    padding: 6px 10px;
+}
+
+.photo-picker input:focus-visible + label {
+    outline: 3px solid #668d7f;
+    outline-offset: 3px;
+}
+
+.photo-picker-name {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .admin-table select {

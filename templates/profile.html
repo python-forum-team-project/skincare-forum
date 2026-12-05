@@ -47,9 +47,11 @@
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 
                     <div class="grid-container-lr">
-                        <fieldset>
-                            <label for="avatar">Choose a photo</label>
-                            <input type="file" id="avatar" name="file" accept="image/jpeg,image/png" required>
+                        <fieldset class="photo-picker">
+                            <input type="file" id="avatar" name="file" accept="image/jpeg,image/png" required
+                                   aria-describedby="avatar-filename">
+                            <label for="avatar" class="button-link">Choose Photo</label>
+                            <small id="avatar-filename" class="photo-picker-name" aria-live="polite">No file selected</small>
                         </fieldset>
                         <button type="submit">Upload Photo</button>
                     </div>
@@ -76,5 +78,6 @@
     </main>
 
     {{ load_footer() }}
+    <script src="/static/js/photo-picker.js"></script>
 </body>
 </html>

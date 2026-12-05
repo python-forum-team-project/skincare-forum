@@ -219,24 +219,32 @@
                                             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                                             <input type="hidden" name="action" value="upload">
 
-                                            <label for="avatar-{{ user.user_id }}">Photo for {{ user.username }}</label>
-                                            <input type="file" id="avatar-{{ user.user_id }}" name="file"
-                                                   accept="image/jpeg,image/png" required>
+                                            <div class="photo-picker">
+                                                <input type="file" id="avatar-{{ user.user_id }}" name="file"
+                                                       accept="image/jpeg,image/png" required
+                                                       aria-label="Choose photo for {{ user.username }}"
+                                                       aria-describedby="avatar-filename-{{ user.user_id }}">
+                                                <label for="avatar-{{ user.user_id }}" class="button-link">Choose Photo</label>
+                                                <small id="avatar-filename-{{ user.user_id }}" class="photo-picker-name"
+                                                       aria-live="polite">No file selected</small>
+                                            </div>
 
                                             <button type="submit" class="button-link">Upload Photo</button>
 
                                         </form>
 
-                                        {% if user.avatar_url %}
-                                            <form action="/admin/users/{{ user.user_id }}/avatar" method="post">
+                                        <form action="/admin/users/{{ user.user_id }}/avatar" method="post">
 
-                                                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                                                <input type="hidden" name="action" value="delete">
+                                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                            <input type="hidden" name="action" value="delete">
+                                            {% if user.avatar_url %}
                                                 <a href="{{ user.avatar_url }}">View Photo</a>
                                                 <button type="submit" class="button-link delete-button">Remove Photo</button>
+                                            {% else %}
+                                                <button type="submit" class="button-link delete-button" disabled>Remove Photo</button>
+                                            {% endif %}
 
-                                            </form>
-                                        {% endif %}
+                                        </form>
                                     {% endif %}
                                 </td>
                             </tr>
@@ -274,5 +282,6 @@
 
     {{ load_footer() }}
 
+    <script src="/static/js/photo-picker.js"></script>
 </body>
 </html>
