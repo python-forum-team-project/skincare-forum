@@ -11,3 +11,4 @@ python-multipart
 itsdangerous
 cloudinary
 Pillow
+coverage

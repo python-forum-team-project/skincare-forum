@@ -42,5 +42,16 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Run unit tests
-        run: python -m unittest discover -s tests -v
+      - name: Run tests with coverage
+        run: python -m coverage run --branch --source=. --omit="*/tests/*,*/.venv/*,*/local_store/*" -m unittest discover -s tests -v
+
+      - name: Coverage report
+        run: python -m coverage report -m --precision=2
+
+      - name: Coverage summary
+        run: |
+          echo "## Code Coverage" >> "$GITHUB_STEP_SUMMARY"
+          python -m coverage report --format=markdown --precision=2 >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check minimum coverage
+        run: python -m coverage report --fail-under=80 --precision=2
