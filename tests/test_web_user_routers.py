@@ -15,6 +15,7 @@ def make_user(user_id=4, role='user'):
 def make_request():
     request = Mock()
     request.session = {'csrf_token': 'test-csrf'}
+    request.cookies = {}
     return request
 
 
@@ -65,7 +66,7 @@ class WebRegister_Should(unittest.TestCase):
 
 
 @patch('routers.web.web_user_routers.templates.TemplateResponse')
-@patch('routers.web.web_user_routers.create_token', return_value='test-token')
+@patch('routers.web.web_user_routers.create_token', return_value=('test-token', None))
 @patch('routers.web.web_user_routers.login')
 class WebLogin_Should(unittest.TestCase):
 
@@ -102,6 +103,24 @@ class WebLogin_Should(unittest.TestCase):
         self.assertEqual(401, mock_template.call_args.kwargs['status_code'])
         mock_token.assert_not_called()
 
+    def test_returns409_whenUserAlreadyHasSession(self, mock_login, mock_token, mock_template):
+        mock_login.return_value = make_user()
+        mock_token.return_value = (None, 'already_logged_in')
+
+        web_user_routers.login_user(make_request(), 'test_user', 'password123', 'test-csrf')
+
+        self.assertEqual(409, mock_template.call_args.kwargs['status_code'])
+        self.assertEqual('You are already logged in on another device', mock_template.call_args.kwargs['context']['error'])
+        mock_token.assert_called_once_with(4)
+
+    def test_returns500_whenSessionCannotBeCreated(self, mock_login, mock_token, mock_template):
+        mock_login.return_value = make_user()
+        mock_token.return_value = (None, 'session_failed')
+
+        web_user_routers.login_user(make_request(), 'test_user', 'password123', 'test-csrf')
+
+        self.assertEqual(500, mock_template.call_args.kwargs['status_code'])
+
     def test_returns422_whenUsernameIsInvalid(self, mock_login, mock_token, mock_template):
         web_user_routers.login_user(make_request(), 'a', 'password123', 'test-csrf')
 
@@ -119,7 +138,7 @@ class WebLogin_Should(unittest.TestCase):
 class WebLogout_Should(unittest.TestCase):
 
     def test_deletesCookie_andRedirectsHome(self):
-        response = web_user_routers.logout_user(make_request(), 'test-csrf')
+        response = web_user_routers.logout(make_request(), 'test-csrf')
 
         self.assertEqual(303, response.status_code)
         self.assertEqual('/', response.headers['location'])
@@ -128,9 +147,33 @@ class WebLogout_Should(unittest.TestCase):
 
     def test_rejectsInvalidCsrf(self):
         with self.assertRaises(HTTPException) as error:
-            web_user_routers.logout_user(make_request(), 'wrong-csrf')
+            web_user_routers.logout(make_request(), 'wrong-csrf')
 
         self.assertEqual(403, error.exception.status_code)
+
+    @patch('routers.web.web_user_routers.delete_session')
+    @patch('routers.web.web_user_routers.get_session_from_token', return_value=(4, 'session-id'))
+    def test_deletesSessionFromCookie_andClearsCookie(self, mock_token, mock_delete):
+        request = make_request()
+        request.cookies = {'access_token': 'test-token'}
+
+        response = web_user_routers.logout(request, 'test-csrf')
+
+        self.assertEqual('/', response.headers['location'])
+        self.assertIn('Max-Age=0', response.headers['set-cookie'])
+        mock_token.assert_called_once_with('test-token')
+        mock_delete.assert_called_once_with(4, 'session-id')
+
+    @patch('routers.web.web_user_routers.delete_session')
+    @patch('routers.web.web_user_routers.get_session_from_token', return_value=None)
+    def test_clearsCookie_withoutDeletingSession_whenTokenIsInvalid(self, mock_token, mock_delete):
+        request = make_request()
+        request.cookies = {'access_token': 'invalid-token'}
+
+        response = web_user_routers.logout(request, 'test-csrf')
+
+        self.assertIn('Max-Age=0', response.headers['set-cookie'])
+        mock_delete.assert_not_called()
 
 
 class WebProfile_Should(unittest.TestCase):
@@ -686,6 +729,7 @@ class WebAdmin_Should(unittest.TestCase):
         mock_search.assert_called_once_with(self.admin, 'Test', 10, 20)
         context = mock_template.call_args.kwargs['context']
         self.assertEqual([], context['result'])
+        self.assertEqual(set(), context['online_user_ids'])
         self.assertEqual('Test', context['search'])
         self.assertEqual(10, context['limit'])
         self.assertEqual(20, context['offset'])
@@ -693,6 +737,18 @@ class WebAdmin_Should(unittest.TestCase):
         self.assertEqual('Cannot demote an administrator', context['error'])
         self.assertNotIn('success_message', self.request.session)
         self.assertNotIn('error_message', self.request.session)
+
+    @patch('routers.web.web_user_routers.templates')
+    @patch('routers.web.web_user_routers.get_online_user_ids', return_value={7})
+    @patch('routers.web.web_user_routers.admin_search_users')
+    def test_passesOnlineIdsForUsersOnCurrentPage(self, mock_search, mock_online, mock_templates):
+        mock_search.return_value = [make_user(7), make_user(8)]
+
+        web_user_routers.admin_search(self.request, '', 20, 0)
+
+        mock_online.assert_called_once_with([7, 8])
+        context = mock_templates.TemplateResponse.call_args.kwargs['context']
+        self.assertEqual({7}, context['online_user_ids'])
 
     @patch('routers.web.web_user_routers.admin_set_blocked', return_value=(True, None))
     def test_storesSuccessMessage_whenUserIsBlocked(self, mock_block):

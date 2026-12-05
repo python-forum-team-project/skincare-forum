@@ -4,6 +4,7 @@ from fastapi.templating import Jinja2Templates
 from services.stats_service import get_home_stats, get_recent_topics, get_topics_by_replies
 from common.auth import get_web_current_user
 from common.csrf import csrf_context
+from services.sessions_service import get_online_users_count
 
 
 web_home_router = APIRouter()
@@ -20,3 +21,10 @@ def index(request: Request):
 
     return templates.TemplateResponse(request=request, name='index.html',
                                       context={'stats' : stats, 'current_user' : current_user, 'recent_topics': recent_topics, 'popular_topics': popular_topics})
+
+
+@web_home_router.get('/online')
+def online_users(request: Request) -> dict:
+    get_web_current_user(request)
+
+    return {'online_users': get_online_users_count()}

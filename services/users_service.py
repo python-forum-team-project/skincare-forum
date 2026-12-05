@@ -4,6 +4,7 @@ from services.auth_service import hash_password, verify_password
 from mariadb import IntegrityError
 from services.avatar_service import delete_avatar
 from logging import warning
+from services.sessions_service import delete_user_sessions
 
 def get_user_by_id(user_id: int) -> User | None:
     data = read_query('''SELECT u.user_id, u.username, r.role_name, u.is_blocked
@@ -176,6 +177,8 @@ def self_delete_user(current_user: User) -> bool:
             raise
 
         if result > 0:
+            delete_user_sessions(user_id)
+
             avatar_deleted, error = delete_avatar(user_id)
 
             if not avatar_deleted:
@@ -207,6 +210,8 @@ def admin_set_blocked(current_user: User, user_id: int, is_blocked: bool) -> tup
         return False, "deleted_user"
 
     if user.is_blocked == is_blocked:
+        if is_blocked:
+            delete_user_sessions(user_id)
         return True, None
 
     result = update_query('''UPDATE users SET is_blocked = ? WHERE user_id = ? AND password_hash != ?''',
@@ -218,6 +223,9 @@ def admin_set_blocked(current_user: User, user_id: int, is_blocked: bool) -> tup
             return False, "deleted_user"
 
         return False, "not_found"
+
+    if is_blocked:
+        delete_user_sessions(user_id)
 
     return True, None
 
@@ -279,6 +287,8 @@ def admin_delete_user(current_user: User, user_id: int) -> tuple[bool, str | Non
             if error.errno == 1062:
                 continue
             raise
+
+        delete_user_sessions(user_id)
 
         avatar_deleted, error = delete_avatar(user_id)
 
