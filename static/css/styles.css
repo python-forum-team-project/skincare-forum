@@ -349,6 +349,12 @@ footer p:first-child {
     overflow-wrap: anywhere;
 }
 
+.admin-table th:first-child, .admin-table td:first-child {
+    white-space: nowrap;
+    min-width: 40px;
+    text-align: center;
+}
+
 .admin-table tbody tr:last-child td {
     border-bottom: 0;
 }
