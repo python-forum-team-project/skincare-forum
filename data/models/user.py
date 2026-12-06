@@ -96,6 +96,14 @@ class LoginData(BaseModel):
         return value
 
 
+class PasswordUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+    current_password: str = Field(min_length=1, repr=False)
+    new_password: str = Field(min_length=8, max_length=128, repr=False)
+    confirm_password: str = Field(min_length=1, repr=False)
+
+
 class BlockUpdate(BaseModel):
     is_blocked: bool
 

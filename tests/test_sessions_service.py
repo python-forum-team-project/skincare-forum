@@ -128,3 +128,10 @@ class UpdateSession_Should(unittest.TestCase):
         mock_update.return_value = 0
 
         self.assertFalse(sessions_service.delete_user_sessions(7))
+
+    def test_deletesOnlyExpiredSessions_whenRequested(self, mock_update):
+        mock_update.return_value = 1
+
+        self.assertTrue(sessions_service.delete_user_sessions(7, expired_only=True))
+        mock_update.assert_called_once_with(
+            'DELETE FROM user_sessions WHERE user_id = ? AND expires_at <= UTC_TIMESTAMP()', (7,))

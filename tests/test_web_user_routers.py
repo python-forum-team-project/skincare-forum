@@ -77,7 +77,7 @@ class WebLogin_Should(unittest.TestCase):
 
         self.assertEqual(mock_template.return_value, result)
         mock_template.assert_called_once_with(request=request, name='login.html',
-                                               context={'error': None, 'current_user': None})
+                                               context={'error': None, 'current_user': None, 'message': None})
         mock_login.assert_not_called()
         mock_token.assert_not_called()
 
@@ -174,6 +174,83 @@ class WebLogout_Should(unittest.TestCase):
 
         self.assertIn('Max-Age=0', response.headers['set-cookie'])
         mock_delete.assert_not_called()
+
+
+@patch('routers.web.web_user_routers.change_password')
+@patch('routers.web.web_user_routers.get_web_current_user')
+class WebPasswordChange_Should(unittest.TestCase):
+
+    def test_redirectsToLogin_andClearsCookie_whenPasswordChanges(self, mock_user, mock_change):
+        mock_user.return_value = make_user()
+        mock_change.return_value = (True, None)
+        request = make_request()
+
+        response = web_user_routers.update_password(request, 'old-password', 'new-password', 'new-password', 'test-csrf')
+
+        self.assertEqual(303, response.status_code)
+        self.assertEqual('/login', response.headers['location'])
+        self.assertIn('Max-Age=0', response.headers['set-cookie'])
+        mock_change.assert_called_once()
+        user, data = mock_change.call_args.args
+        self.assertEqual(make_user(), user)
+        self.assertEqual('new-password', data.new_password)
+        with patch('routers.web.web_user_routers.templates') as mock_templates:
+            web_user_routers.login_page(request)
+            context = mock_templates.TemplateResponse.call_args.kwargs['context']
+
+        self.assertEqual('Password changed successfully. Please log in again', context['message'])
+        self.assertNotIn('password_success_message', request.session)
+
+    def test_redirectsGuest_withoutChangingPassword(self, mock_user, mock_change):
+        mock_user.return_value = None
+
+        response = web_user_routers.update_password(make_request(), 'old-password', 'new-password',
+                                                    'new-password', 'test-csrf')
+
+        self.assertEqual('/login', response.headers['location'])
+        mock_change.assert_not_called()
+
+    def test_rejectsInvalidCsrf_withoutChangingPassword(self, mock_user, mock_change):
+        mock_user.return_value = make_user()
+
+        with self.assertRaises(HTTPException) as error:
+            web_user_routers.update_password(make_request(), 'old-password', 'new-password', 'new-password', 'wrong')
+
+        self.assertEqual(403, error.exception.status_code)
+        mock_change.assert_not_called()
+
+    def test_rejectsInvalidNewPassword_withoutCallingService(self, mock_user, mock_change):
+        mock_user.return_value = make_user()
+        request = make_request()
+
+        response = web_user_routers.update_password(request, 'old-password', 'short', 'short', 'test-csrf')
+
+        self.assertEqual('/profile', response.headers['location'])
+        self.assertNotIn('set-cookie', response.headers)
+        self.assertIn('8 to 128 characters', request.session['password_error_message'])
+        mock_change.assert_not_called()
+
+    def test_showsError_andKeepsCookie_whenPasswordCannotBeChanged(self, mock_user, mock_change):
+        mock_user.return_value = make_user()
+        cases = (
+            ('unavailable_user', 'User is unavailable'),
+            ('incorrect_password', 'Current password is incorrect'),
+            ('password_mismatch', 'New passwords do not match'),
+            ('same_password', 'New password must differ from the current password'),
+            ('password_not_changed', 'Could not change password'),
+        )
+
+        for service_error, message in cases:
+            with self.subTest(service_error=service_error):
+                mock_change.return_value = (False, service_error)
+                request = make_request()
+
+                response = web_user_routers.update_password(request, 'old-password', 'new-password',
+                                                            'new-password', 'test-csrf')
+
+                self.assertEqual('/profile', response.headers['location'])
+                self.assertNotIn('set-cookie', response.headers)
+                self.assertEqual(message, request.session['password_error_message'])
 
 
 class WebProfile_Should(unittest.TestCase):
@@ -502,7 +579,10 @@ class ProfileAvatarTemplate_Should(unittest.TestCase):
 
         self.assertIn(f'src="{avatar_url}"', html)
         self.assertIn('action="/profile/avatar/delete" method="post"', html)
-        self.assertEqual(4, html.count('name="csrf_token" value="test-csrf"'))
+        self.assertIn('action="/profile/password" method="post"', html)
+        self.assertIn('autocomplete="current-password"', html)
+        self.assertEqual(2, html.count('autocomplete="new-password"'))
+        self.assertEqual(5, html.count('name="csrf_token" value="test-csrf"'))
 
 
 @patch('routers.web.web_user_routers.delete_avatar', return_value=(True, None))

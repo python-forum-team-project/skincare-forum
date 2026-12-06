@@ -58,10 +58,15 @@ def delete_session(user_id: int, session_id: str) -> bool:
     return is_deleted
 
 
-def delete_user_sessions(user_id: int) -> bool:
-    deleted_sessions = update_query('''DELETE FROM user_sessions WHERE user_id = ?''',
-                                    (user_id,)
-                                    )
+def delete_user_sessions(user_id: int, expired_only: bool = False) -> bool:
+    if expired_only:
+        deleted_sessions = update_query('''DELETE FROM user_sessions WHERE user_id = ? AND expires_at <= UTC_TIMESTAMP()''',
+                                        (user_id,)
+                                        )
+    else:
+        deleted_sessions = update_query('''DELETE FROM user_sessions WHERE user_id = ?''',
+                                        (user_id,)
+                                        )
 
     is_deleted = deleted_sessions > 0
 

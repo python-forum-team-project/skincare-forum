@@ -1,12 +1,12 @@
-from fastapi import APIRouter, HTTPException, Depends, Query, UploadFile, File
+from fastapi import APIRouter, HTTPException, Depends, Query, UploadFile, File, Request
 from fastapi.security import HTTPAuthorizationCredentials
-from data.models.user import User, UserProfile, UserUpdate, UserCreate, BlockUpdate, RoleUpdate, LoginData
+from data.models.user import User, UserProfile, UserUpdate, UserCreate, BlockUpdate, RoleUpdate, LoginData, PasswordUpdate
 from services.users_service import register, login, get_user_profile, update_user_profile, self_delete_user, admin_search_users, admin_set_blocked, admin_set_role, admin_delete_user
 from services.auth_service import create_token, get_session_from_token
 from common.auth import get_current_user, get_current_admin, bearer_scheme, get_viewer
 from common.errors import EXISTING_USERNAME_OR_EMAIL
 from services.avatar_service import save_avatar, delete_avatar
-from services.users_service import check_admin_avatar_access
+from services.users_service import check_admin_avatar_access, change_password
 from services.sessions_service import delete_session, get_online_users_count
 
 
@@ -95,6 +95,36 @@ def update_profile(data: UserUpdate, current_user: User = Depends(get_current_us
         )
 
     return {'message' : 'Profile updated successfully'}
+
+
+async def read_password_update(request: Request) -> PasswordUpdate:
+    try:
+        return PasswordUpdate.model_validate(await request.json())
+    except ValueError:
+        raise HTTPException(status_code=422, detail='Enter all passwords. The new password must be 8 to 128 characters') from None
+
+
+@user_router.patch('/me/password', status_code=200,
+                   openapi_extra={'requestBody': {'required': True, 'content': {
+                       'application/json': {'schema': PasswordUpdate.model_json_schema()}
+                   }}})
+def update_password(current_user: User = Depends(get_current_user),
+                    data: PasswordUpdate = Depends(read_password_update)) -> dict:
+    success, error = change_password(current_user, data)
+
+    if not success:
+        if error == 'unavailable_user':
+            raise HTTPException(status_code=401, detail='User is unavailable')
+        elif error == 'incorrect_password':
+            raise HTTPException(status_code=403, detail='Current password is incorrect')
+        elif error == 'password_mismatch':
+            raise HTTPException(status_code=422, detail='New passwords do not match')
+        elif error == 'same_password':
+            raise HTTPException(status_code=422, detail='New password must differ from the current password')
+        else:
+            raise HTTPException(status_code=409, detail='Could not change password')
+
+    return {'message': 'Password changed successfully. Please log in again'}
 
 
 @user_router.delete('/me', status_code=204)

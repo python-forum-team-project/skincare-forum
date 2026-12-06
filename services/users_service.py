@@ -1,7 +1,7 @@
-from data.models.user import User, UserCreate, UserProfile, UserUpdate, Role, LoginData
+from data.models.user import User, UserCreate, UserProfile, UserUpdate, Role, LoginData, PasswordUpdate
 from data.database import read_query, insert_query, update_query
 from services.auth_service import hash_password, verify_password
-from mariadb import IntegrityError
+from mariadb import Error, IntegrityError
 from services.avatar_service import delete_avatar
 from logging import warning
 from services.sessions_service import delete_user_sessions
@@ -120,6 +120,43 @@ def update_user_profile(current_user: User, data: UserUpdate) -> bool | None:
         raise
 
     return True
+
+
+def change_password(current_user: User, data: PasswordUpdate) -> tuple[bool, str | None]:
+    user_id = current_user.user_id
+    deleted_password = 'deleted password'
+    rows = read_query('''SELECT password_hash FROM users WHERE user_id = ? AND is_blocked = FALSE AND password_hash != ?''',
+                      (user_id, deleted_password)
+                      )
+
+    if not rows:
+        return False, 'unavailable_user'
+
+    current_hash = rows[0][0]
+
+    if not verify_password(data.current_password, current_hash):
+        return False, 'incorrect_password'
+
+    if data.new_password != data.confirm_password:
+        return False, 'password_mismatch'
+
+    if data.new_password == data.current_password:
+        return False, 'same_password'
+
+    password_hash = hash_password(data.new_password)
+    result = update_query('''UPDATE users u LEFT JOIN user_sessions s ON s.user_id = u.user_id SET u.password_hash = ?, s.expires_at = UTC_TIMESTAMP() WHERE u.user_id = ? AND u.is_blocked = FALSE AND u.password_hash != ? AND BINARY u.password_hash = ?''',
+                          (password_hash, user_id, deleted_password, current_hash)
+                          )
+
+    if result == 0:
+        return False, 'password_not_changed'
+
+    try:
+        delete_user_sessions(user_id, expired_only=True)
+    except Error:
+        warning(f'Could not clean up expired sessions for user {user_id}')
+
+    return True, None
 
 
 def is_deleted_user(user_id: int) -> bool:

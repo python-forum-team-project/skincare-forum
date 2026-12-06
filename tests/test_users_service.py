@@ -1,10 +1,10 @@
 import unittest
 from unittest.mock import patch
-from mariadb import IntegrityError
+from mariadb import Error, IntegrityError
 
 with patch.dict('os.environ', {'JWT_SECRET': 'test-secret'}):
     from services import users_service
-from data.models.user import User, UserCreate, UserProfile, UserUpdate, LoginData
+from data.models.user import User, UserCreate, UserProfile, UserUpdate, LoginData, PasswordUpdate
 
 
 USER_ROW = (4, 'test_user', 'user', False)
@@ -211,6 +211,108 @@ class UpdateUserProfile_Should(unittest.TestCase):
 
         with self.assertRaises(IntegrityError):
             users_service.update_user_profile(make_user(), UserUpdate(first_name='New'))
+
+
+@patch('services.users_service.delete_user_sessions', return_value=True)
+@patch('services.users_service.update_query', return_value=1)
+@patch('services.users_service.hash_password', return_value='new-hash')
+@patch('services.users_service.verify_password', return_value=True)
+@patch('services.users_service.read_query', return_value=[('old-hash',)])
+class ChangePassword_Should(unittest.TestCase):
+
+    def setUp(self):
+        self.user = make_user()
+        self.data = PasswordUpdate(current_password='old-password', new_password='new-password',
+                                   confirm_password='new-password')
+
+    def test_savesOnlyNewHash_andExpiresSession(self, mock_read, mock_verify, mock_hash, mock_update, mock_delete):
+        self.assertEqual((True, None), users_service.change_password(self.user, self.data))
+
+        mock_verify.assert_called_once_with('old-password', 'old-hash')
+        mock_hash.assert_called_once_with('new-password')
+        sql, params = mock_update.call_args.args
+        self.assertEqual(('new-hash', 4, 'deleted password', 'old-hash'), params)
+        self.assertIn('SET u.password_hash = ?, s.expires_at = UTC_TIMESTAMP()', sql)
+        self.assertIn('u.is_blocked = FALSE AND u.password_hash != ? AND BINARY u.password_hash = ?', sql)
+        mock_delete.assert_called_once_with(4, expired_only=True)
+
+    def test_returnsIncorrectPassword_withoutChangingSession(self, mock_read, mock_verify, mock_hash, mock_update, mock_delete):
+        mock_verify.return_value = False
+
+        self.assertEqual((False, 'incorrect_password'), users_service.change_password(self.user, self.data))
+        mock_hash.assert_not_called()
+        mock_update.assert_not_called()
+        mock_delete.assert_not_called()
+
+    def test_returnsPasswordMismatch_whenConfirmationDiffers(self, mock_read, mock_verify, mock_hash, mock_update, mock_delete):
+        self.data.confirm_password = 'other-password'
+
+        self.assertEqual((False, 'password_mismatch'), users_service.change_password(self.user, self.data))
+        mock_hash.assert_not_called()
+        mock_update.assert_not_called()
+        mock_delete.assert_not_called()
+
+    def test_returnsSamePassword_whenNewPasswordEqualsCurrent(self, mock_read, mock_verify, mock_hash, mock_update, mock_delete):
+        self.data.new_password = 'old-password'
+        self.data.confirm_password = 'old-password'
+
+        self.assertEqual((False, 'same_password'), users_service.change_password(self.user, self.data))
+        mock_hash.assert_not_called()
+        mock_update.assert_not_called()
+        mock_delete.assert_not_called()
+
+    def test_rejectsUnavailableAccount_beforeVerifyingPassword(self, mock_read, mock_verify, mock_hash, mock_update, mock_delete):
+        mock_read.return_value = []
+
+        self.assertEqual((False, 'unavailable_user'), users_service.change_password(self.user, self.data))
+        sql, params = mock_read.call_args.args
+        self.assertEqual((4, 'deleted password'), params)
+        self.assertIn('is_blocked = FALSE AND password_hash != ?', sql)
+        mock_verify.assert_not_called()
+        mock_update.assert_not_called()
+        mock_delete.assert_not_called()
+
+    def test_preservesSession_whenConcurrentChangePreventsUpdate(self, mock_read, mock_verify, mock_hash, mock_update, mock_delete):
+        mock_update.return_value = 0
+
+        self.assertEqual((False, 'password_not_changed'), users_service.change_password(self.user, self.data))
+        mock_delete.assert_not_called()
+
+    def test_preservesSession_whenUpdateRaisesError(self, mock_read, mock_verify, mock_hash, mock_update, mock_delete):
+        mock_update.side_effect = Error('Database unavailable')
+
+        with self.assertRaises(Error):
+            users_service.change_password(self.user, self.data)
+
+        mock_delete.assert_not_called()
+
+    def test_returnsSuccess_whenExpiredSessionCleanupFails(self, mock_read, mock_verify, mock_hash, mock_update, mock_delete):
+        mock_delete.side_effect = Error('Database unavailable')
+
+        with self.assertLogs(level='WARNING') as logs:
+            self.assertEqual((True, None), users_service.change_password(self.user, self.data))
+
+        self.assertIn('Could not clean up expired sessions for user 4', logs.output[0])
+
+
+class LoginAfterPasswordChange_Should(unittest.TestCase):
+
+    @patch('services.users_service.delete_user_sessions', return_value=True)
+    @patch('services.users_service.update_query', return_value=1)
+    @patch('services.users_service.read_query')
+    def test_acceptsNewPassword_andRejectsOldPassword(self, mock_read, mock_update, mock_delete):
+        old_hash = users_service.hash_password('old-password')
+        mock_read.return_value = [(old_hash,)]
+        data = PasswordUpdate(current_password='old-password', new_password='new-password',
+                              confirm_password='new-password')
+
+        self.assertEqual((True, None), users_service.change_password(make_user(), data))
+        new_hash = mock_update.call_args.args[1][0]
+        self.assertNotEqual('new-password', new_hash)
+        mock_read.return_value = [(*USER_ROW, new_hash)]
+
+        self.assertIsNone(users_service.login(LoginData(username='test_user', password='old-password')))
+        self.assertEqual(make_user(), users_service.login(LoginData(username='test_user', password='new-password')))
 
 
 @patch('services.users_service.read_query')

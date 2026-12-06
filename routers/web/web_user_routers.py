@@ -2,7 +2,7 @@ from fastapi import APIRouter, Request, Query, HTTPException, UploadFile, File
 from fastapi.templating import Jinja2Templates
 from fastapi.responses import HTMLResponse, RedirectResponse
 from services.users_service import register, login, get_user_profile, self_delete_user, update_user_profile, admin_search_users, admin_set_blocked, admin_set_role, admin_delete_user
-from data.models.user import UserCreate, LoginData, UserUpdate
+from data.models.user import UserCreate, LoginData, UserUpdate, PasswordUpdate
 from fastapi import Form
 from pydantic import ValidationError
 from common.errors import EXISTING_USERNAME_OR_EMAIL
@@ -10,7 +10,7 @@ from services.auth_service import create_token, EXPIRE_MINUTES, get_session_from
 from common.auth import get_web_current_user
 from common.csrf import csrf_context, verify_csrf
 from services.avatar_service import save_avatar, delete_avatar
-from services.users_service import check_admin_avatar_access
+from services.users_service import check_admin_avatar_access, change_password
 from services.sessions_service import delete_session, get_online_user_ids
 
 web_user_router = APIRouter(tags=['Web Users'])
@@ -44,7 +44,10 @@ def register_user(request: Request, first_name: str = Form(...), last_name: str 
 
 @web_user_router.get('/login', response_class=HTMLResponse)
 def login_page(request: Request):
-    return templates.TemplateResponse(request=request, name='login.html', context={'error': None, 'current_user': None})
+    message = request.session.pop('password_success_message', None)
+
+    return templates.TemplateResponse(request=request, name='login.html',
+                                      context={'error': None, 'current_user': None, 'message': message})
 
 
 @web_user_router.post('/login')
@@ -115,6 +118,46 @@ def user_profile(request: Request):
 
     return templates.TemplateResponse(request=request, name='profile.html',
                                       context={'error': error, 'message': message, 'current_user': current_user, 'profile': profile})
+
+
+@web_user_router.post('/profile/password')
+def update_password(request: Request, current_password: str = Form(''), new_password: str = Form(''),
+                    confirm_password: str = Form(''), csrf_token: str = Form('')):
+    current_user = get_web_current_user(request)
+
+    if current_user is None:
+        return RedirectResponse(url='/login', status_code=303)
+
+    verify_csrf(request, csrf_token)
+
+    try:
+        data = PasswordUpdate(current_password=current_password, new_password=new_password, confirm_password=confirm_password)
+    except ValidationError:
+        request.session['password_error_message'] = 'Enter all passwords. The new password must be 8 to 128 characters'
+        return RedirectResponse(url='/profile', status_code=303)
+
+    success, error = change_password(current_user, data)
+
+    if not success:
+        if error == 'unavailable_user':
+            request.session['password_error_message'] = 'User is unavailable'
+        elif error == 'incorrect_password':
+            request.session['password_error_message'] = 'Current password is incorrect'
+        elif error == 'password_mismatch':
+            request.session['password_error_message'] = 'New passwords do not match'
+        elif error == 'same_password':
+            request.session['password_error_message'] = 'New password must differ from the current password'
+        else:
+            request.session['password_error_message'] = 'Could not change password'
+
+        return RedirectResponse(url='/profile', status_code=303)
+
+    request.session.pop('password_error_message', None)
+    request.session['password_success_message'] = 'Password changed successfully. Please log in again'
+    response = RedirectResponse(url='/login', status_code=303)
+    response.delete_cookie(key='access_token')
+
+    return response
 
 
 @web_user_router.post('/profile/delete')

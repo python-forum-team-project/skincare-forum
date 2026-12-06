@@ -1,14 +1,14 @@
 import unittest
 from io import BytesIO
-from unittest.mock import Mock, patch
-from fastapi import HTTPException, UploadFile
+from unittest.mock import AsyncMock, Mock, patch
+from fastapi import FastAPI, HTTPException, UploadFile
 from fastapi.security import HTTPAuthorizationCredentials
 from mariadb import IntegrityError
 
 with patch.dict('os.environ', {'JWT_SECRET': 'test-secret'}):
     from routers.api import user_routers
     from routers.web import web_user_routers
-from data.models.user import User, UserCreate, UserUpdate, LoginData, BlockUpdate, RoleUpdate
+from data.models.user import User, UserCreate, UserUpdate, LoginData, BlockUpdate, RoleUpdate, PasswordUpdate
 
 
 def make_user(role='user'):
@@ -185,6 +185,89 @@ class OnlineUsers_Should(unittest.TestCase):
     def test_returnsOnlineUserCount(self, mock_count):
         self.assertEqual({'online_users': 3}, user_routers.online_users(make_user()))
         mock_count.assert_called_once_with()
+
+
+class ReadPasswordUpdate_Should(unittest.IsolatedAsyncioTestCase):
+
+    @patch('routers.api.user_routers.change_password')
+    async def test_rejectsUnauthenticatedPasswordChange(self, mock_change):
+        app = FastAPI()
+        app.include_router(user_routers.user_router)
+        scope = {'type': 'http', 'method': 'PATCH', 'path': '/users/me/password',
+                 'headers': [(b'content-type', b'application/json')], 'query_string': b''}
+        receive = AsyncMock(return_value={'type': 'http.request', 'body': b'{}'})
+        send = AsyncMock()
+
+        await app(scope, receive, send)
+
+        self.assertEqual(401, send.await_args_list[0].args[0]['status'])
+        mock_change.assert_not_called()
+
+    async def test_readsPasswordUpdate_fromJson(self):
+        request = Mock()
+        request.json = AsyncMock(return_value={'current_password': 'old-password', 'new_password': 'new-password',
+                                               'confirm_password': 'new-password'})
+
+        result = await user_routers.read_password_update(request)
+
+        self.assertEqual('new-password', result.new_password)
+
+    async def test_rejectsInvalidNewPassword_withoutReturningSubmittedPasswords(self):
+        request = Mock()
+        request.json = AsyncMock(return_value={'current_password': 'old-password', 'new_password': 'short',
+                                               'confirm_password': 'short'})
+
+        with self.assertRaises(HTTPException) as error:
+            await user_routers.read_password_update(request)
+
+        self.assertEqual(422, error.exception.status_code)
+        self.assertEqual('Enter all passwords. The new password must be 8 to 128 characters', error.exception.detail)
+
+    async def test_rejectsAttemptToSpecifyAnotherUser(self):
+        request = Mock()
+        request.json = AsyncMock(return_value={'current_password': 'old-password', 'new_password': 'new-password',
+                                               'confirm_password': 'new-password', 'user_id': 7})
+
+        with self.assertRaises(HTTPException) as error:
+            await user_routers.read_password_update(request)
+
+        self.assertEqual(422, error.exception.status_code)
+
+
+@patch('routers.api.user_routers.change_password')
+class ChangePassword_Should(unittest.TestCase):
+
+    def setUp(self):
+        self.user = make_user()
+        self.data = PasswordUpdate(current_password='old-password', new_password='new-password',
+                                   confirm_password='new-password')
+
+    def test_returnsSuccess_whenPasswordChanges(self, mock_change):
+        mock_change.return_value = (True, None)
+
+        result = user_routers.update_password(self.user, self.data)
+
+        self.assertEqual({'message': 'Password changed successfully. Please log in again'}, result)
+        mock_change.assert_called_once_with(self.user, self.data)
+
+    def test_returnsExpectedHttpError_whenPasswordCannotBeChanged(self, mock_change):
+        cases = (
+            ('unavailable_user', 401, 'User is unavailable'),
+            ('incorrect_password', 403, 'Current password is incorrect'),
+            ('password_mismatch', 422, 'New passwords do not match'),
+            ('same_password', 422, 'New password must differ from the current password'),
+            ('password_not_changed', 409, 'Could not change password'),
+        )
+
+        for service_error, status, detail in cases:
+            with self.subTest(service_error=service_error):
+                mock_change.return_value = (False, service_error)
+
+                with self.assertRaises(HTTPException) as error:
+                    user_routers.update_password(self.user, self.data)
+
+                self.assertEqual(status, error.exception.status_code)
+                self.assertEqual(detail, error.exception.detail)
 
 
 class Profile_Should(unittest.TestCase):

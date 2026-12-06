@@ -98,7 +98,7 @@ If `mariadb` fails to install, check the error for a compatible wheel or a requi
 
 ### 4. Environment Variables
 
-Create `.env` in the project root, next to `main.py`. This command copies [env.example](env.example) only if `.env` does not already exist:
+Create `.env` in the project root, next to `main.py`. This command copies [env.example](.env.example) only if `.env` does not already exist:
 
 ```powershell
 if (-not (Test-Path -LiteralPath '.env')) {

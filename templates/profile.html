@@ -66,6 +66,40 @@
             </div>
         </section>
 
+        <section class="profile-avatar-form">
+            <h2>Change Password</h2>
+
+            {% set password_error = request.session.pop('password_error_message', None) %}
+            {% if password_error %}
+                <p class="error">{{ password_error }}</p>
+            {% endif %}
+
+            <div class="grid-form-container">
+                <form action="/profile/password" method="post">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+                    <div class="grid-container-lr">
+                        <fieldset>
+                            <label for="current_password">Current Password</label>
+                            <input type="password" id="current_password" name="current_password"
+                                   autocomplete="current-password" required>
+                        </fieldset>
+                        <fieldset>
+                            <label for="new_password">New Password</label>
+                            <input type="password" id="new_password" name="new_password"
+                                   autocomplete="new-password" minlength="8" maxlength="128" required>
+                        </fieldset>
+                        <fieldset>
+                            <label for="confirm_password">Confirm New Password</label>
+                            <input type="password" id="confirm_password" name="confirm_password"
+                                   autocomplete="new-password" required>
+                        </fieldset>
+                        <button type="submit">Change Password</button>
+                    </div>
+                </form>
+            </div>
+        </section>
+
         <section class="delete-profile">
         <h2>Delete Profile</h2>
         <p>Are you sure you want to delete your account?</p>

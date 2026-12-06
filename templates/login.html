@@ -12,6 +12,9 @@
 
     <main>
         <h1>Login</h1>
+        {% if message %}
+            <p class="success">{{ message }}</p>
+        {% endif %}
         <p class="page-description">Welcome back to our skincare community.</p>
         <div class="grid-form-container">
         {{ user_form('/login', 'Login', error, csrf_token) }}
