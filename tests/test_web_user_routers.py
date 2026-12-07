@@ -106,15 +106,16 @@ class CheckEmail_Should(unittest.TestCase):
                 self.assertEqual('/register', response.headers['location'])
                 self.assertNotIn('pending_registration', request.session)
 
+    @patch('routers.web.web_user_routers.resend_verification_email')
     @patch('services.email_service.get_pending_registration')
-    def test_usesLatestResendTime_whenPageIsRefreshed(self, mock_pending):
+    def test_usesLatestResendTime_whenPageIsRefreshed(self, mock_pending, mock_resend):
         request = make_request()
         request.scope = {'type': 'http'}
         request.url_for.return_value = '/static/css/styles.css'
         request.session['pending_registration'] = {'id': 7, 'email': 'test@example.com'}
-        mock_pending.side_effect = [(7, 42), (7, 17), (7, 0)]
+        mock_pending.side_effect = [(7, 60), (7, 1), (7, 0)]
 
-        for seconds in (42, 17, 0):
+        for seconds in (60, 1, 0):
             with self.subTest(seconds=seconds):
                 response = web_user_routers.check_email_page(request)
                 html = response.body.decode()
@@ -125,6 +126,8 @@ class CheckEmail_Should(unittest.TestCase):
                 self.assertIn('name="csrf_token" value="test-csrf"', html)
                 self.assertNotIn('name="email"', html)
                 self.assertEqual('no-store', response.headers['cache-control'])
+
+        mock_resend.assert_not_called()
 
     @patch('routers.web.web_user_routers.resend_verification_email', return_value=(True, None))
     @patch('services.email_service.get_pending_registration', return_value=(7, 0))

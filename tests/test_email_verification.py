@@ -1,5 +1,4 @@
 import unittest
-from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 from unittest.mock import patch
 
@@ -30,10 +29,9 @@ class CreatePendingRegistration_Should(unittest.TestCase):
         self.user = UserCreate(first_name='Test', last_name='User', username='test_user',
                                email=EMAIL, password='test-password')
 
-    @patch('services.users_service.EMAIL_VERIFICATION_EXPIRE_MINUTES', 45)
+    @patch('services.users_service.EMAIL_VERIFICATION_EXPIRE_MINUTES', 5)
     def test_savesHashedPasswordAndToken_withConfiguredExpiration(self, mock_read, mock_update, mock_insert, mock_hash, mock_token, mock_send):
         mock_read.side_effect = [[], []]
-        before = datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0) + timedelta(minutes=45)
 
         self.assertEqual((True, None), users_service.create_pending_registration(self.user))
 
@@ -43,9 +41,8 @@ class CreatePendingRegistration_Should(unittest.TestCase):
         sql, params = mock_insert.call_args.args
         self.assertIn('pending_registrations', sql)
         self.assertIn('token_hash', sql)
-        self.assertEqual((*REGISTRATION_ROW[1:], TOKEN_HASH), params[:-1])
-        self.assertGreaterEqual(params[-1], before)
-        self.assertLessEqual(params[-1], datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(minutes=45))
+        self.assertIn('UTC_TIMESTAMP(), UTC_TIMESTAMP(), UTC_TIMESTAMP() + INTERVAL ? MINUTE', sql)
+        self.assertEqual((*REGISTRATION_ROW[1:], TOKEN_HASH, 5), params)
         mock_send.assert_called_once_with('Test', EMAIL, TOKEN)
 
     def test_rejectsDuplicateUsernameOrEmail_beforeSendingMail(self, mock_read, mock_update, mock_insert, mock_hash, mock_token, mock_send):
@@ -103,7 +100,7 @@ class VerifyRegistration_Should(unittest.TestCase):
 
         lookup, insert, delete = cursor.execute.call_args_list
         self.assertEqual((TOKEN_HASH,), lookup.args[1])
-        self.assertIn('expires_at > UTC_TIMESTAMP() FOR UPDATE', lookup.args[0])
+        self.assertIn('WHERE token_hash = ? AND expires_at > UTC_TIMESTAMP() FOR UPDATE', lookup.args[0])
         self.assertIn('is_email_verified', insert.args[0])
         self.assertIn('TRUE', insert.args[0])
         self.assertEqual((*REGISTRATION_ROW[1:], 'user'), insert.args[1])

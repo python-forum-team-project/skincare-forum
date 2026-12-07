@@ -8,7 +8,6 @@ from services.sessions_service import delete_user_sessions
 from os import environ
 from secrets import token_urlsafe
 from hashlib import sha256
-from datetime import datetime, timedelta, timezone
 from services.email_service import send_email
 
 
@@ -87,14 +86,11 @@ def create_pending_registration(new_user: UserCreate) -> tuple[bool, str | None]
     token = token_urlsafe(32)
     token_hash = sha256(token.encode()).hexdigest()
 
-    expires_at = datetime.now(timezone.utc) + timedelta(minutes=EMAIL_VERIFICATION_EXPIRE_MINUTES)
-    expires_at = expires_at.replace(tzinfo=None, microsecond=0)
-
     try:
         insert_query(
             '''INSERT INTO pending_registrations (first_name, last_name, username, email, password_hash, token_hash,
-                                                  created_at, last_sent_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP(), ?)''',
-                     (new_user.first_name, new_user.last_name, new_user.username, str(new_user.email), password_hash, token_hash, expires_at)
+                                                  created_at, last_sent_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP(), UTC_TIMESTAMP() + INTERVAL ? MINUTE)''',
+                     (new_user.first_name, new_user.last_name, new_user.username, str(new_user.email), password_hash, token_hash, EMAIL_VERIFICATION_EXPIRE_MINUTES)
                      )
 
     except IntegrityError as error:
