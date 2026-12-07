@@ -12,6 +12,9 @@ from common.csrf import csrf_context, verify_csrf
 from services.avatar_service import save_avatar, delete_avatar
 from services.users_service import check_admin_avatar_access, change_password
 from services.sessions_service import delete_session, get_online_user_ids
+from os import environ
+
+COOKIE_SECURE = environ.get('COOKIE_SECURE', 'False').lower() == 'true'
 
 web_user_router = APIRouter(tags=['Web Users'])
 templates = Jinja2Templates(directory='templates', context_processors=[csrf_context])
@@ -79,7 +82,7 @@ def login_user(request: Request, username: str = Form(...), password: str = Form
                                                    'csrf_token': csrf_token}, status_code=500)
 
     response = RedirectResponse(url='/',status_code=303)
-    response.set_cookie(key='access_token', value=token, httponly=True, secure=False, samesite='lax', max_age=EXPIRE_MINUTES * 60)
+    response.set_cookie(key='access_token', value=token, httponly=True, secure=COOKIE_SECURE, samesite='lax', max_age=EXPIRE_MINUTES * 60)
 
     return response
 

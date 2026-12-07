@@ -95,6 +95,16 @@ class WebLogin_Should(unittest.TestCase):
         self.assertIn(f'Max-Age={web_user_routers.EXPIRE_MINUTES * 60}', cookie)
         mock_token.assert_called_once_with(4)
 
+    def test_setsSecureFlag_onlyWhenConfigured(self, mock_login, mock_token, mock_template):
+        mock_login.return_value = make_user()
+
+        for secure in (False, True):
+            with self.subTest(secure=secure), patch.object(web_user_routers, 'COOKIE_SECURE', secure):
+                response = web_user_routers.login_user(make_request(), 'test_user', 'password123', 'test-csrf')
+
+                cookie = response.headers['set-cookie']
+                self.assertEqual(secure, 'Secure' in cookie)
+
     def test_returns401_whenCredentialsAreWrong(self, mock_login, mock_token, mock_template):
         mock_login.return_value = None
 

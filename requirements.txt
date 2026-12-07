@@ -12,3 +12,4 @@ itsdangerous
 cloudinary
 Pillow
 coverage
+starlette
