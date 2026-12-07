@@ -276,3 +276,119 @@ class DescribeValidationError_Should(unittest.TestCase):
         error.errors.return_value = [{'loc': ('title',)}, {'loc': ('title',)}]
 
         self.assertEqual(web_topic_routers.FIELD_RULES['title'], web_topic_routers.describe_validation_error(error))
+
+
+@patch('routers.web.web_topic_routers.templates.TemplateResponse')
+@patch('routers.web.web_topic_routers.get_topic_permissions')
+@patch('routers.web.web_topic_routers.get_topic_by_id')
+@patch('routers.web.web_topic_routers.get_web_current_user')
+class WebEditTopicPage_Should(unittest.TestCase):
+
+    def test_redirectsGuest_toLogin(self, mock_user, mock_get, mock_perms, mock_template):
+        mock_user.return_value = None
+
+        response = web_topic_routers.edit_topic_page(make_request(), 42)
+
+        self.assertEqual(303, response.status_code)
+        self.assertEqual('/login', response.headers['location'])
+        mock_get.assert_not_called()
+
+    def test_showsErrorPage_whenTopicCannotBeViewed(self, mock_user, mock_get, mock_perms, mock_template):
+        mock_user.return_value = make_user()
+        mock_get.return_value = errors.TOPIC_NOT_FOUND
+
+        web_topic_routers.edit_topic_page(make_request(), 42)
+
+        kwargs = mock_template.call_args.kwargs
+        self.assertEqual('error.html', kwargs['name'])
+        self.assertEqual(404, kwargs['status_code'])
+        mock_perms.assert_not_called()
+
+    def test_showsForbiddenPage_whenUserCannotEdit(self, mock_user, mock_get, mock_perms, mock_template):
+        mock_user.return_value = make_user(user_id=7)
+        mock_get.return_value = make_topic_response()
+        mock_perms.return_value = {'can_edit_topic': False}
+
+        web_topic_routers.edit_topic_page(make_request(), 42)
+
+        kwargs = mock_template.call_args.kwargs
+        self.assertEqual('error.html', kwargs['name'])
+        self.assertEqual(403, kwargs['status_code'])
+
+    def test_rendersFormPrefilled_withCurrentTitleAndContent(self, mock_user, mock_get, mock_perms, mock_template):
+        user = make_user()
+        mock_user.return_value = user
+        topic = make_topic_response(topic_id=42)
+        mock_get.return_value = topic
+        mock_perms.return_value = {'can_edit_topic': True}
+        request = make_request()
+
+        web_topic_routers.edit_topic_page(request, 42)
+
+        mock_get.assert_called_once_with(42, user)
+        mock_template.assert_called_once_with(request=request, name='edit_topic.html',
+                                              context={'current_user': user, 'topic_id': 42,
+                                                       'title': topic.title, 'content': topic.content,
+                                                       'error': None})
+
+
+@patch('routers.web.web_topic_routers.templates.TemplateResponse')
+@patch('routers.web.web_topic_routers.update_topic')
+@patch('routers.web.web_topic_routers.get_web_current_user')
+class WebEditTopicSubmit_Should(unittest.TestCase):
+
+    def test_rejectsInvalidCsrfToken(self, mock_user, mock_update, mock_template):
+        with self.assertRaises(HTTPException):
+            web_topic_routers.edit_topic_submit(make_request(), 42, VALID_TITLE, VALID_CONTENT, 'wrong-token')
+
+        mock_update.assert_not_called()
+
+    def test_redirectsGuest_toLogin(self, mock_user, mock_update, mock_template):
+        mock_user.return_value = None
+
+        response = web_topic_routers.edit_topic_submit(make_request(), 42, VALID_TITLE, VALID_CONTENT, 'test-csrf')
+
+        self.assertEqual('/login', response.headers['location'])
+        mock_update.assert_not_called()
+
+    def test_reshowsForm_withTypedValues_whenInvalid(self, mock_user, mock_update, mock_template):
+        user = make_user()
+        mock_user.return_value = user
+        request = make_request()
+
+        web_topic_routers.edit_topic_submit(request, 42, VALID_TITLE, 'too short', 'test-csrf')
+
+        mock_update.assert_not_called()
+        mock_template.assert_called_once_with(request=request, name='edit_topic.html',
+                                              context={'current_user': user, 'topic_id': 42,
+                                                       'title': VALID_TITLE, 'content': 'too short',
+                                                       'error': web_topic_routers.FIELD_RULES['content']},
+                                              status_code=422)
+
+    def test_showsErrorPage_whenServiceRefuses(self, mock_user, mock_update, mock_template):
+        mock_user.return_value = make_user(user_id=7)
+
+        for error, (status_code, _) in [(errors.CANNOT_EDIT_TOPIC, web_topic_routers.ERROR_PAGES[errors.CANNOT_EDIT_TOPIC]),
+                                        (errors.TOPIC_NOT_FOUND, web_topic_routers.ERROR_PAGES[errors.TOPIC_NOT_FOUND])]:
+            with self.subTest(error=error):
+                mock_update.return_value = error
+
+                web_topic_routers.edit_topic_submit(make_request(), 42, VALID_TITLE, VALID_CONTENT, 'test-csrf')
+
+                kwargs = mock_template.call_args.kwargs
+                self.assertEqual('error.html', kwargs['name'])
+                self.assertEqual(status_code, kwargs['status_code'])
+
+    def test_savesChanges_andRedirectsToTopic(self, mock_user, mock_update, mock_template):
+        user = make_user()
+        mock_user.return_value = user
+        mock_update.return_value = make_topic_response(topic_id=42)
+        request = make_request()
+
+        response = web_topic_routers.edit_topic_submit(request, 42, VALID_TITLE, VALID_CONTENT, 'test-csrf')
+
+        topic_id, changes, passed_user = mock_update.call_args.args
+        self.assertEqual((42, VALID_TITLE, VALID_CONTENT, user), (topic_id, changes.title, changes.content, passed_user))
+        self.assertEqual(303, response.status_code)
+        self.assertEqual('/forum/topics/42', response.headers['location'])
+        self.assertEqual('Your changes were saved.', request.session['message'])

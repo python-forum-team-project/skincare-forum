@@ -1,0 +1,54 @@
+{#
+    The form for creating AND editing a topic.
+    Both pages call this macro, so the fields, limits and hints only exist in one place.
+
+    action          - the URL the form is sent to
+    button_text     - the text on the submit button
+    title, content  - the values to show in the fields (empty for a new topic)
+    error           - an error message to show above the form, or None
+    csrf_token      - the token from csrf_context
+    show_visibility - only the create page lets you choose public/private
+    is_private      - which visibility option is selected
+#}
+{% macro topic_form(action, button_text, title, content, error, csrf_token,
+                    show_visibility=False, is_private=False) %}
+    <div class="grid-form-container post-form">
+        {% if error %}
+            <p class="error">{{ error }}</p>
+        {% endif %}
+
+        <form action="{{ action }}" method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <div class="grid-container-lr">
+                <fieldset>
+                    <label for="title">Title</label>
+                    <input id="title" name="title" type="text" value="{{ title }}"
+                           minlength="16" maxlength="128" required
+                           placeholder="e.g. Which retinol is best for beginners?">
+                    <small class="field-hint">16 to 128 characters</small>
+                </fieldset>
+                <fieldset>
+                    <label for="content">Content</label>
+                    <textarea id="content" name="content" rows="10"
+                              minlength="32" maxlength="8192" required
+                              placeholder="Describe your question, routine or experience.">{{ content }}</textarea>
+                    <small class="field-hint">32 to 8192 characters</small>
+                </fieldset>
+
+                {% if show_visibility %}
+                <fieldset>
+                    <label for="is_private">Visibility</label>
+                    <select id="is_private" name="is_private">
+                        <option value="false" {% if not is_private %}selected{% endif %}>Public: everyone can read it</option>
+                        <option value="true" {% if is_private %}selected{% endif %}>Private: only people you invite</option>
+                    </select>
+                </fieldset>
+                {% endif %}
+
+                <fieldset>
+                    <button type="submit">{{ button_text }}</button>
+                </fieldset>
+            </div>
+        </form>
+    </div>
+{% endmacro %}

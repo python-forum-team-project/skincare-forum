@@ -5,9 +5,9 @@ from pydantic import ValidationError
 from common import errors
 from common.auth import get_web_current_user
 from common.csrf import csrf_context, verify_csrf
-from data.models.topics import TopicCreate
+from data.models.topics import TopicCreate, TopicUpdate
 from services.topics_service import (get_all_topics, get_topic_by_id, get_topic_permissions,
-                                     create_topic, SORT_OPTIONS)
+                                     create_topic, update_topic, SORT_OPTIONS)
 
 
 web_topic_router = APIRouter(prefix='/forum', tags=['Web Topics'])
@@ -20,6 +20,7 @@ ERROR_PAGES = {
     errors.TOPIC_NOT_FOUND: (404, 'This topic does not exist or has been deleted.'),
     errors.LOGIN_REQUIRED: (401, 'This topic is private. Log in to see if you have access.'),
     errors.CANNOT_VIEW_TOPIC: (403, 'This topic is private. Only its author and invited members can see it.'),
+    errors.CANNOT_EDIT_TOPIC: (403, 'Only the author can edit a topic, and locked topics cannot be edited.'),
 }
 
 # Form field -> the rule a person should read when that field is invalid
@@ -131,3 +132,50 @@ def topic_page(request: Request, topic_id: int):
                                                'message': request.session.pop('message', None),
                                                **topic_permissions})
 
+
+
+@web_topic_router.get('/topics/{topic_id}/edit', response_class=HTMLResponse)
+def edit_topic_page(request: Request, topic_id: int):
+    current_user = get_web_current_user(request)
+    if current_user is None:
+        return RedirectResponse(url='/login', status_code=303)
+
+    topic = get_topic_by_id(topic_id, current_user)
+    if isinstance(topic, str):
+        return render_error(request, current_user, topic)
+
+    if not get_topic_permissions(topic_id, current_user)['can_edit_topic']:
+        return render_error(request, current_user, errors.CANNOT_EDIT_TOPIC)
+
+    return templates.TemplateResponse(request=request, name='edit_topic.html',
+                                      context={'current_user': current_user,
+                                               'topic_id': topic_id,
+                                               'title': topic.title,
+                                               'content': topic.content,
+                                               'error': None})
+
+
+@web_topic_router.post('/topics/{topic_id}/edit')
+def edit_topic_submit(request: Request, topic_id: int, title: str = Form(''), content: str = Form(''),
+                      csrf_token: str = Form(...)):
+    verify_csrf(request, csrf_token)
+
+    current_user = get_web_current_user(request)
+    if current_user is None:
+        return RedirectResponse(url='/login', status_code=303)
+
+    form_values = {'current_user': current_user, 'topic_id': topic_id, 'title': title, 'content': content}
+
+    try:
+        changes = TopicUpdate(title=title, content=content)
+    except ValidationError as error:
+        return templates.TemplateResponse(request=request, name='edit_topic.html',
+                                          context={**form_values, 'error': describe_validation_error(error)},
+                                          status_code=422)
+
+    result = update_topic(topic_id, changes, current_user)
+    if isinstance(result, str):
+        return render_error(request, current_user, result)
+
+    request.session['message'] = 'Your changes were saved.'
+    return RedirectResponse(url=f'/forum/topics/{topic_id}', status_code=303)
