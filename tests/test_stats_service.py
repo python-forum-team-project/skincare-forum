@@ -147,3 +147,20 @@ class StatsTopics_Should(unittest.TestCase):
         mock_read.return_value = []
 
         self.assertEqual([], stats_service.get_topics_by_replies())
+
+class StatsTopUsers_Should(unittest.TestCase):
+
+    @patch('services.stats_service.read_query')
+    def test_getTopUsers_returnsUsersWithLikesDislikesAndRatio(self, mock_read):
+        mock_read.return_value = [(5, 'ana', 3, 1, 0.75)]
+
+        result = stats_service.get_top_users()
+
+        expected = [{'user_id': 5, 'username': 'ana', 'likes': 3, 'dislikes': 1, 'likes_ratio': 0.75}]
+        self.assertEqual(expected, result)
+
+    @patch('services.stats_service.read_query')
+    def test_getTopUsers_returnsEmptyList_whenNoVotes(self, mock_read):
+        mock_read.return_value = []
+
+        self.assertEqual([], stats_service.get_top_users())
