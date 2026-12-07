@@ -73,11 +73,11 @@ def check_email_page(request: Request):
     if registration is None:
         return RedirectResponse(url='/register', status_code=303)
 
-    email, _, resend_seconds = registration
+    email = registration[0]
     message = request.session.pop('check_email_message', None)
 
     return templates.TemplateResponse(request=request, name='check_email.html', headers={'Cache-Control': 'no-store'},
-                                      context={'email': email, 'resend_seconds': resend_seconds, 'message': message,
+                                      context={'email': email, 'message': message,
                                                'expiry_minutes': EMAIL_VERIFICATION_EXPIRE_MINUTES, 'current_user': None})
 
 
@@ -91,8 +91,21 @@ def resend_pending_verification(request: Request, csrf_token: str = Form(...)):
         return RedirectResponse(url='/register', status_code=303)
 
     email, registration_id, _ = registration
-    resend_verification_email(email, expected_registration_id=registration_id)
-    request.session['check_email_message'] = 'If a pending registration exists, a verification email will be sent when available.'
+    result, error = resend_verification_email(email, expected_registration_id=registration_id)
+
+    if result:
+        message = {'style': 'success', 'text': 'A new verification email has been sent. Please check your inbox.'}
+    elif error == 'resend_not_available':
+        message = {'style': 'error', 'text': 'Please wait a moment before requesting another verification email.'}
+    elif error == 'registration_not_found':
+        request.session.pop('pending_registration', None)
+        request.session.pop('check_email_message', None)
+        request.session['error_message'] = 'This pending registration is no longer available. Please register again.'
+        return RedirectResponse(url='/register', status_code=303)
+    else:
+        message = {'style': 'error', 'text': 'Unable to send verification email. Please try again.'}
+
+    request.session['check_email_message'] = message
 
     return RedirectResponse(url='/check-email', status_code=303)
 

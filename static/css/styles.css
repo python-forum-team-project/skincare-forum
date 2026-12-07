@@ -211,9 +211,24 @@ a:hover {
     text-decoration: underline;
 }
 
-.verification-resend-button:disabled {
-    opacity: 0.6;
-    cursor: default;
+.check-email {
+    text-align: center;
+    overflow-wrap: anywhere;
+}
+
+.check-email button {
+    padding: 4px 0;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    color: #59436b;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+}
+
+.check-email button:hover {
+    color: #3d6457;
 }
 
 input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-visible, a:focus-visible {

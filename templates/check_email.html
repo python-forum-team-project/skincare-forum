@@ -12,34 +12,28 @@
 
     <main>
         <h1>Check your email</h1>
-        <p class="page-description">We sent a verification email to <strong>{{ email }}</strong>.</p>
-        <p class="page-description">Check your inbox and spam folder. The verification link expires
-            {{ expiry_minutes }} minutes after you first registered.</p>
+        <div class="grid-form-container check-email">
+            <p class="page-description">We've sent a verification link to:</p>
+            <p class="page-description"><strong>{{ email }}</strong></p>
+            <p class="page-description">Click the link in your email to complete your registration.</p>
+            <p class="page-description">The verification link is valid for {{ expiry_minutes }} minutes.</p>
+            <p class="page-description"><a class="button-link" href="/login">Back to Login</a></p>
 
-        {% if message %}
-            <p class="success">{{ message }}</p>
-        {% endif %}
-
-        <div class="grid-form-container">
-            <form action="/check-email/resend" method="post" class="grid-container-lr">
+            <p class="page-description">Didn't receive the email?</p>
+            <form action="/check-email/resend" method="post">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                {% if resend_seconds > 0 %}
-                    <button type="submit" class="verification-resend-button" data-seconds="{{ resend_seconds }}" disabled>
-                        Resend Verification Email ({{ resend_seconds }}s)
-                    </button>
-                {% else %}
-                    <button type="submit" class="verification-resend-button" data-seconds="0">Resend Verification Email</button>
-                {% endif %}
+                <button type="submit">Resend verification email</button>
             </form>
-            <noscript><p class="page-description">Refresh this page to check whether you can resend the email.</p></noscript>
-        </div>
+            {% if message %}
+                <p class="{{ message.style }}">{{ message.text }}</p>
+            {% endif %}
+            <p class="page-description">Please check your spam folder as well.</p>
 
-        <p class="page-description"><strong>Wrong email address?</strong>
-            You can register again once this pending registration expires.</p>
-        <p class="page-description"><a href="/login">Back to Login</a></p>
+            <p class="page-description"><strong>Wrong email address?</strong>
+                You can register again once this pending registration expires.</p>
+        </div>
     </main>
 
     {{ load_footer() }}
-    <script src="/static/js/verification-countdown.js"></script>
 </body>
 </html>

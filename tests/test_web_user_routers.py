@@ -106,28 +106,35 @@ class CheckEmail_Should(unittest.TestCase):
                 self.assertEqual('/register', response.headers['location'])
                 self.assertNotIn('pending_registration', request.session)
 
+    @patch('routers.web.web_user_routers.EMAIL_VERIFICATION_EXPIRE_MINUTES', 45)
     @patch('routers.web.web_user_routers.resend_verification_email')
     @patch('services.email_service.get_pending_registration')
-    def test_usesLatestResendTime_whenPageIsRefreshed(self, mock_pending, mock_resend):
+    def test_rendersCheckEmailWithoutCountdown_whenPageIsRefreshed(self, mock_pending, mock_resend):
         request = make_request()
         request.scope = {'type': 'http'}
         request.url_for.return_value = '/static/css/styles.css'
         request.session['pending_registration'] = {'id': 7, 'email': 'test@example.com'}
-        mock_pending.side_effect = [(7, 60), (7, 1), (7, 0)]
+        mock_pending.side_effect = [(7, 60), (7, 0)]
 
-        for seconds in (60, 1, 0):
+        for seconds in (60, 0):
             with self.subTest(seconds=seconds):
                 response = web_user_routers.check_email_page(request)
                 html = response.body.decode()
 
-                self.assertIn('test@example.com', html)
-                self.assertIn(f'data-seconds="{seconds}"', html)
-                self.assertEqual(seconds > 0, ' disabled>' in html)
+                self.assertIn('<strong>test@example.com</strong>', html)
+                self.assertIn('The verification link is valid for 45 minutes.', html)
+                self.assertIn('class="button-link" href="/login">Back to Login</a>', html)
+                self.assertIn('<form action="/check-email/resend" method="post">', html)
+                self.assertIn('<button type="submit">Resend verification email</button>', html)
+                self.assertIn('Wrong email address?', html)
+                self.assertNotIn('data-seconds', html)
+                self.assertNotIn('verification-countdown.js', html)
                 self.assertIn('name="csrf_token" value="test-csrf"', html)
                 self.assertNotIn('name="email"', html)
                 self.assertEqual('no-store', response.headers['cache-control'])
 
         mock_resend.assert_not_called()
+        self.assertEqual({'id': 7, 'email': 'test@example.com'}, request.session['pending_registration'])
 
     @patch('routers.web.web_user_routers.resend_verification_email', return_value=(True, None))
     @patch('services.email_service.get_pending_registration', return_value=(7, 0))
@@ -139,7 +146,46 @@ class CheckEmail_Should(unittest.TestCase):
 
         self.assertEqual('/check-email', response.headers['location'])
         mock_resend.assert_called_once_with('test@example.com', expected_registration_id=7)
-        self.assertIn('If a pending registration exists', request.session['check_email_message'])
+
+    @patch('routers.web.web_user_routers.resend_verification_email')
+    @patch('services.email_service.get_pending_registration', return_value=(7, 0))
+    def test_displaysResendResult_once(self, mock_pending, mock_resend):
+        cases = (
+            ((True, None), 'success', 'A new verification email has been sent. Please check your inbox.'),
+            ((False, 'resend_not_available'), 'error', 'Please wait a moment before requesting another verification email.'),
+            ((False, 'email_failed'), 'error', 'Unable to send verification email. Please try again.'),
+        )
+
+        for result, style, message in cases:
+            with self.subTest(result=result):
+                mock_resend.return_value = result
+                request = make_request()
+                request.scope = {'type': 'http'}
+                request.url_for.return_value = '/static/css/styles.css'
+                request.session['pending_registration'] = {'id': 7, 'email': 'test@example.com'}
+
+                response = web_user_routers.resend_pending_verification(request, 'test-csrf')
+                self.assertEqual(303, response.status_code)
+                self.assertEqual('/check-email', response.headers['location'])
+
+                html = web_user_routers.check_email_page(request).body.decode()
+                self.assertIn(f'<p class="{style}">{message}</p>', html)
+                if not result[0]:
+                    self.assertNotIn('A new verification email has been sent.', html)
+                self.assertNotIn('check_email_message', request.session)
+
+    @patch('routers.web.web_user_routers.resend_verification_email', return_value=(False, 'registration_not_found'))
+    @patch('services.email_service.get_pending_registration', return_value=(7, 0))
+    def test_redirectsToRegister_whenRegistrationExpiresDuringResend(self, mock_pending, mock_resend):
+        request = make_request()
+        request.session['pending_registration'] = {'id': 7, 'email': 'test@example.com'}
+
+        response = web_user_routers.resend_pending_verification(request, 'test-csrf')
+
+        self.assertEqual('/register', response.headers['location'])
+        self.assertNotIn('pending_registration', request.session)
+        self.assertEqual('This pending registration is no longer available. Please register again.',
+                         request.session['error_message'])
 
     @patch('routers.web.web_user_routers.resend_verification_email')
     def test_rejectsResend_whenCsrfIsInvalidOrRegistrationIsMissing(self, mock_resend):
