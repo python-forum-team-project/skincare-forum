@@ -61,7 +61,7 @@ def get_topics_by_replies():
 
 def get_top_users():
     sql = '''
-    SELECT u.user_id, u.username, SUM(v.vote =1) AS likes, SUM(v.vote = -1) AS dislikes, SUM (v.vote =1 ) / COUNT (v.vote) AS likes_ratio
+    SELECT u.user_id, u.username, SUM(v.vote =1) AS likes, SUM(v.vote = -1) AS dislikes, SUM(v.vote =1 ) / COUNT(v.vote) AS likes_ratio
     FROM users u
     JOIN replies r ON r.author_id = u.user_id
     JOIN topics t ON t.topic_id = r.topic_id

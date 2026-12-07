@@ -1,268 +1,136 @@
-# Forum System
+# Skincare Forum
 
-## Overview
+Skincare Forum is a team project from the Telerik Academy Alpha Python program. It is a place to discuss skincare products, routines and experiences. The project uses Python 3.14, FastAPI, MariaDB, Pydantic, and server-rendered HTML with Jinja2 and CSS.
 
-Forum System is a team project developed during the Telerik Academy Alpha Python program.
+## Project Links
 
-We are building a skincare forum where users can discuss products, share their skincare routines and experiences, and ask questions about skin care. Registered users will be able to create topics, write replies and vote on other users' replies.
+ **GitHub Repository:** [Source Code](https://github.com/python-forum-team-project/skincare-forum/)
+ **Live Demo:** [SkinCare Forum](https://skincare.winosophia.com/)
+ **API Documentation:** [Swagger UI](https://skincare.winosophia.com/docs)
 
-The project is in its initial development stage. We will implement the required features first and add optional features if time allows.
+## Features
 
-## Planned Features
+- Register with email confirmation, sign in and out, edit a profile, change a password, and deactivate an account.
+- Upload, replace, or remove a profile picture using Cloudinary.
+- See forum statistics, recent and popular public topics, and the number of users online.
+- Search for users and manage their status and roles from the Admin Panel. The project supports user, moderator, admin, and owner roles.
+- Use the REST API to search and sort topics, manage visibility and private topic membership, and work with replies and votes.
+- GitHub Actions runs the unit tests and checks coverage on pushes to `main` and pull requests targeting `main`.
 
-- User registration, login and profile editing.
-- Browsing, searching and sorting topics.
-- Creating, editing and deleting topics and replies, based on user permissions.
-- Viewing your own topics and replies.
-- Liking or disliking other users' replies.
-- Selecting the best reply to your topic.
-- Admin tools for managing users, locking topics and deleting content.
-- A home page with basic forum statistics.
-- A REST API.
-- Dynamic interface with CSS, Jinja2 and HTML.
+The browser interface covers the home page, account pages, and the Admin Panel. Topic and reply pages, best reply selection, and the My Topics and My Replies pages are pending. The topic detail, create, and edit endpoints still need fixes. The Top Users API also needs a MariaDB query fix.
 
-## Technologies
-
-We plan to use:
-
-- Python and FastAPI
-- MariaDB
-- Pydantic
-- Jinja2, HTML and CSS
-- unittest and unittest.mock
-- Git and GitHub
-
-## Project Structure
+## Project structure
 
 | Folder | Purpose |
 | --- | --- |
-| `models/` | Input and output models |
-| `routers/` | API endpoints and web pages |
-| `services/` | Business logic and database queries |
-| `data/` | Database connection and helper functions |
-| `common/` | Shared helpers |
-| `templates/` | HTML templates |
-| `static/` | CSS and images |
-| `sql/` | Database setup and sample data |
-| `tests/` | Automated tests |
-| `docs/` | Project documentation |
+| `data/` and `data/models/` | MariaDB helpers and Pydantic models |
+| `services/` and `common/` | Business logic, authentication, and permissions |
+| `routers/api/` and `routers/web/` | REST endpoints and HTML routes |
+| `templates/` and `static/` | Jinja2 templates, CSS, and images |
+| `sql/` | Database schema, sample data, and diagram |
+| `tests/` | Unit tests using `unittest` and mocks |
 
-This is the planned structure and will be updated as we build the project.
+## Local setup
 
-## Installation and Setup
+### 1. Install dependencies
 
-These instructions cover local installation, configuration and use on Windows with PowerShell.
-
-### 1. Prerequisites
-
-- A local copy of the repository, downloaded with Git clone or Download ZIP.
-- Python 3.14, the version used for project development.
-- An installed and running MariaDB Server. The Python `mariadb` package is a database connector, not the server itself.
-- A MariaDB command-line client or SQL GUI to run the schema script.
-
-Open PowerShell in the project root, where `main.py` is located. Replace the example path with your local path:
-
-```powershell
-Set-Location 'C:\path\to\skincare_forum'
-python --version
-```
-
-### 2. Virtual Environment
-
-If `.venv` does not exist, create it:
+Install Python 3.14 and start MariaDB Server. From the repository root, where `main.py` is located, run in PowerShell:
 
 ```powershell
 python -m venv .venv
-```
-
-The commands below use the virtual environment's Python directly, so activation and changes to the PowerShell execution policy are not required. Keep an existing working `.venv` unless you need to recreate it.
-
-### 3. Dependencies
-
-Install the packages listed in [requirements.txt](requirements.txt):
-
-```powershell
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-| Dependency | Purpose |
-| --- | --- |
-| FastAPI / Uvicorn | Web application and HTTP server |
-| Pydantic / email-validator | Data models and email validation |
-| mariadb / python-dotenv | Database connection and `.env` configuration |
-| pwdlib with Argon2 / PyJWT | Password hashing and signed tokens |
-| Jinja2 / python-multipart | HTML templates and form data |
-| itsdangerous | Sessions used for CSRF protection and messages |
+On Linux or macOS, use `python3.14 -m venv .venv` and `.venv/bin/python` for the commands below.
 
-If `mariadb` fails to install, check the error for a compatible wheel or a required MariaDB Connector/C installation, and check your Python architecture. The existing tests use `unittest` and mocks and do not require an HTTP test client.
+If the `mariadb` package requires a native build, install MariaDB Connector/C or your operating system's MariaDB development package.
 
-### 4. Environment Variables
+### 2. Configure the environment
 
-Create `.env` in the project root, next to `main.py`. This command copies [env.example](.env.example) only if `.env` does not already exist:
+Create a local `.env` from [`.env.example`](.env.example):
 
 ```powershell
 if (-not (Test-Path -LiteralPath '.env')) {
-    Copy-Item -LiteralPath 'env.example' -Destination '.env'
+    Copy-Item -LiteralPath '.env.example' -Destination '.env'
 }
 ```
 
-Replace the placeholders with your local values:
+| Settings | Values to configure |
+| --- | --- |
+| Database | Set `DB_USER`, `DB_PASSWORD`, `DB_HOST`, `DB_PORT`, and `DB_NAME` for your MariaDB instance. The sample schema uses `forum`. |
+| Authentication | Set distinct, random values for `JWT_SECRET` and `SESSION_SECRET`. `JWT_EXPIRE_MINUTES` defaults to 30. |
+| Browser cookies | Use `COOKIE_SECURE=False` for local HTTP and `COOKIE_SECURE=True` for an HTTPS deployment. |
+| Verification emails | Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_EMAIL`, and `SMTP_PASSWORD` for an SMTP account that supports STARTTLS. Set `APP_BASE_URL` to the address users open in their browser, for example `http://127.0.0.1:8000` locally. `EMAIL_VERIFICATION_EXPIRE_MINUTES` defaults to 60. |
+| Profile pictures | Set `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, and `CLOUDINARY_AVATAR_PREFIX` to enable uploads. Use a different prefix for each development or deployment environment that shares a Cloudinary account. |
 
-```dotenv
-DB_USER=your_database_user
-DB_PASSWORD=your_database_password
-DB_HOST=localhost
-DB_PORT=3306
-DB_NAME=forum
+Generate a secret with `python -c "import secrets; print(secrets.token_hex(32))"`. Run it twice to get two different values. Keep the real secrets in `.env` or in your hosting environment and keep `.env` out of Git.
 
-JWT_SECRET=replace_with_first_generated_value
-JWT_EXPIRE_MINUTES=30
-SESSION_SECRET=replace_with_second_generated_value
-```
+### 3. Set up the database
 
-Generate two different secrets locally:
+Run [`sql/shema_with_seed_data_v1.sql`](sql/shema_with_seed_data_v1.sql) in a MariaDB client on a new local development database. The script creates the schema and seeds 9 users, 15 topics, and 40 replies.
 
-```powershell
-.\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_hex(32)); print(secrets.token_hex(32))"
-```
+**The script begins with `DROP DATABASE IF EXISTS forum;`.** Use it for a new local setup or an intentional development reset. For an existing deployment, apply the required schema changes separately.
 
-Use the first value for `JWT_SECRET` and the second for `SESSION_SECRET`. Keep the values between application restarts: changing them invalidates existing tokens or sessions. Do not commit `.env` or real secrets to Git. `env.example` contains example values only.
+From the project root, you can open the MariaDB client with `mariadb -h localhost -P 3306 -u your_database_user -p`. If you are setting up or intentionally resetting your local database, run `SOURCE sql/shema_with_seed_data_v1.sql;` inside that client.
 
-### 5. Database and Sample Data
+### 4. Start the application
 
-1. Start the local MariaDB service.
-2. Check the host, port and database user in `.env`.
-3. Open [sql/shema_with_seed_data_v1.sql](sql/shema_with_seed_data_v1.sql) in your SQL client.
-4. Review the script before running it. It starts with **DROP DATABASE IF EXISTS forum**, which deletes an existing `forum` database. Run it only for initial setup or an intentional reset of the development database. Back up any data you want to keep.
-5. Run the complete script and check for SQL errors.
-
-Alternatively, open the MariaDB CLI from the project root. Enter your password at the prompt:
-
-```powershell
-mariadb -h localhost -P 3306 -u your_database_user -p
-```
-
-Then run the following inside the MariaDB client, after reviewing the reset described above:
-
-```sql
-SOURCE sql/shema_with_seed_data_v1.sql;
-```
-
-`SOURCE` is a MariaDB client command, not a PowerShell command. Use an absolute local path to the SQL file if needed. If `mariadb` is not on `PATH`, use your SQL GUI or the full path to the installed client.
-
-Check the database after setup:
-
-```sql
-USE forum;
-SHOW TABLES;
-SELECT role_id, role_name FROM roles;
-SELECT COUNT(*) AS users_count FROM users;
-SELECT COUNT(*) AS topics_count FROM topics;
-SELECT COUNT(*) AS replies_count FROM replies;
-```
-
-The script includes 9 users, 5 topics and 17 replies. Register a new test user for your first login check. To use the Admin Panel, sign in with an existing admin account whose login credentials you know. Registration creates a `user` account.
-
-### 6. Run the Application
-
-From the project root, run:
+From the repository root:
 
 ```powershell
 .\.venv\Scripts\python.exe -m uvicorn main:app --reload
 ```
 
-Alternatively, use the existing entry point:
+In PyCharm, use the `.venv` interpreter and the repository root as the working directory. You can also run `main.py` directly for local development.
 
-```powershell
-.\.venv\Scripts\python.exe main.py
-```
-
-Use one command at a time. Press `Ctrl+C` to stop the server. `--reload` is intended for local development.
-
-| Address | Purpose |
+| Address | Opens |
 | --- | --- |
-| [Home page](http://127.0.0.1:8000/) | HTML home page; requires a working database for statistics and topic lists |
-| [Swagger UI](http://127.0.0.1:8000/docs) | Interactive API documentation |
-| [ReDoc](http://127.0.0.1:8000/redoc) | Alternative API documentation |
-| [Register](http://127.0.0.1:8000/register) | Account registration |
-| [Login](http://127.0.0.1:8000/login) | Account login |
-| [Profile](http://127.0.0.1:8000/profile) | Your profile after login |
-| [Admin Panel](http://127.0.0.1:8000/admin/users) | User administration |
-| [Home statistics](http://127.0.0.1:8000/stats/home) | JSON statistics endpoint |
+| [Home](http://127.0.0.1:8000/) | Forum statistics and featured lists |
+| [Register](http://127.0.0.1:8000/register) and [Login](http://127.0.0.1:8000/login) | Browser account flow |
+| [Profile](http://127.0.0.1:8000/profile) | Your profile and profile settings |
+| [Admin Panel](http://127.0.0.1:8000/admin/users) | Account management for admins and owners |
+| [Home statistics](http://127.0.0.1:8000/stats/home) | Public statistics in JSON |
+| [Swagger UI](http://127.0.0.1:8000/docs) | Interactive REST API documentation |
+| [ReDoc](http://127.0.0.1:8000/redoc) | REST API reference |
 
-Use either `127.0.0.1` or `localhost` consistently: cookies set for one host are not shared with the other. Open pages through FastAPI so Jinja2 can render them; opening HTML files directly will not render the templates.
+Use the same hostname in your browser and in `APP_BASE_URL` to keep session cookies and verification links consistent.
 
-### 7. PyCharm
+For a browser check, register, follow the link in your email, and sign in. Open **Profile** to edit your details, change your password, or manage your picture. Your username stays fixed. Use an account with the `admin` or `owner` role to open **Admin Panel**.
 
-1. Open the `skincare_forum` project root.
-2. Select `.venv\Scripts\python.exe` as the project interpreter.
-3. Create a Python Run Configuration with module `uvicorn` and parameters `main:app --reload`.
-4. Set the working directory to the project root (`skincare_forum`).
-5. The application loads `.env` through `load_dotenv()`. Keep secrets out of shared run configurations.
+If the home page reports a database connection error, check that MariaDB is running and that the connection settings in `.env` match your database. If registration fails to send email, check the SMTP settings and use the correct browser address in `APP_BASE_URL`.
 
-You can also run `main.py` with the same interpreter and working directory.
+## Use the API
 
-### 8. Using the Web Interface and REST API
+1. Send `POST /users` to register. A `202` response means that registration is pending.
+2. Follow the verification link in the email. You can also submit its token as JSON to `POST /users/verify-email`.
+3. Send `POST /users/login`. In Swagger, choose **Authorize** and paste the returned `access_token`.
+4. Send `GET /users/me` to read your profile. For a profile picture, send `POST /users/me/avatar` with the image in the multipart field `file`.
+5. Send `POST /users/logout` with the Bearer token to end the API session.
 
-#### Web Interface
-
-1. Open the [home page](http://127.0.0.1:8000/).
-2. Choose **Register** to create an account or **Login** if you already have one.
-3. After login, open **Profile** to view or edit your details. The username cannot be changed.
-4. To deactivate your account, confirm your username and password in the profile deletion form.
-5. Choose **Logout** to sign out.
-6. With an admin account, open **Admin Panel** to search users, make allowed role changes, and block or unblock accounts.
-
-Web login stores a JWT in an HttpOnly cookie, which the browser sends automatically. Use the HTML forms, which include a CSRF token. Keep CSRF verification enabled during manual checks.
-
-#### REST API with Swagger UI
-
-1. Open [Swagger UI](http://127.0.0.1:8000/docs).
-2. If needed, send `POST /users` with valid `first_name`, `last_name`, `email`, `username` and `password` values to register.
-3. Send `POST /users/login` with your username and password.
-4. Copy the returned `access_token`.
-5. Click **Authorize** and paste the token itself, without adding a `Bearer` prefix in the Swagger field.
-6. Send `GET /users/me` to check access to your profile.
-
-Swagger bearer authentication and web cookie authentication pass the JWT in different ways. Use `/docs` to explore the other available API operations.
-
-### 9. Troubleshooting
-
-| Problem | Check or solution |
-| --- | --- |
-| `KeyError: JWT_SECRET`, `SESSION_SECRET` or `DB_NAME` | Check that `.env` exists in the project root and contains the required keys. |
-| `email-validator is not installed` | Install the requirements in the selected `.venv`. |
-| Form data requires python-multipart | Install `python-multipart` in the selected `.venv`. |
-| Missing itsdangerous | Install `itsdangerous`, which is required by SessionMiddleware. |
-| `OperationalError 2002` | Check that MariaDB is running and the configured host and port are reachable. |
-| Database access denied | Check the database username, password and permissions. |
-| Unknown database or table | Check that the schema has been run and `DB_NAME` is set to `forum`. |
-| Static directory does not exist | Run the application from the project root. |
-| CSS is missing on a nested page | Check that static links use `url_for` or `/static/...` paths. |
-| Port 8000 is already in use | Stop the previous server or add `--port 8001` to the Uvicorn command. |
-| A form returns 403 | Reload the page and check the session cookie and hidden `csrf_token` field. |
-| A token no longer works | Check for expiration, a changed `JWT_SECRET`, or a deactivated account. |
-| Admin Panel is missing after login | Check the account's actual role. |
-
-These instructions are for local development. When deploying with HTTPS, set `secure=True` for the authentication cookie and `https_only=True` for `SessionMiddleware`. Keep tokens, passwords and other authentication data out of application logs.
+Browser login uses an HttpOnly cookie and state-changing HTML forms use CSRF tokens. A browser without the original verification session can open and use the email verification link.
 
 ## Tests
 
-Run the automated tests from the project root:
+Run the test suite from the repository root:
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-The tests use `unittest` and `unittest.mock` to check models, services, authentication and routers without a live database.
+To measure the service layer separately:
 
-## Showcase
+```powershell
+.\.venv\Scripts\python.exe -m coverage run --branch --source=services -m unittest discover -s tests
+.\.venv\Scripts\python.exe -m coverage report -m --precision=2 --fail-under=80
+```
 
-Screenshots of the main pages will be added when the interface is ready.
+GitHub Actions checks overall coverage. The commands above check the assignment's 80% requirement for the service layer separately. Unit tests use mocks for database queries, SMTP, and Cloudinary. Use a development database and real service settings to check the full registration and avatar flows.
 
-## Database Diagram
+## Database diagram
 
-The database diagram will be added after the schema is implemented.
+The diagram shows the original forum relationships. See the [current SQL schema](sql/shema_with_seed_data_v1.sql) for `user_sessions`, `pending_registrations`, and the newer `users` columns `is_email_verified` and `avatar_url`.
+
+![Forum database relationship diagram](sql/Shema_Diagram.jpg)
 
 ## Contributors
 
