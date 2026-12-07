@@ -12,7 +12,7 @@
     {{ load_header(current_user, csrf_token) }}
 
     <main>
-        <h1>{{ topic.title }}</h1>
+        <p class="breadcrumb"><a href="/forum/topics">&larr; All topics</a></p>
 
         {% if message %}
             <p class="success">{{ message }}</p>
@@ -21,34 +21,56 @@
             <p class="error">{{ error }}</p>
         {% endif %}
 
-        <article class="topic-card">
-            <p class="post-info">By {{ topic.author }} · {{ topic.created_at }}</p>
-            <p class="post-content">{{ topic.content }}</p>
-            {% if topic.is_locked %}
-                <p class="post-status">This topic is locked. New replies and editing are unavailable.</p>
+        <article class="topic-card topic-main">
+            <h1>{{ topic.title }}</h1>
+            <p class="post-info">
+                By <strong>{{ topic.author }}</strong> · {{ topic.created_at.strftime('%d %b %Y, %H:%M') }}
+            </p>
+
+            {% if topic.is_locked or topic.is_private %}
+            <p class="topic-badges">
+                {% if topic.is_private %}<span class="badge">Private</span>{% endif %}
+                {% if topic.is_locked %}<span class="badge badge-locked">Locked</span>{% endif %}
+            </p>
             {% endif %}
 
-            {% if current_user %}
+            <p class="post-content">{{ topic.content }}</p>
+
+            {% if topic.is_locked %}
+                <p class="post-status">This topic is locked. It can be read, but it cannot get new replies or be edited.</p>
+            {% endif %}
+
+            {% if can_edit_topic or can_delete_topic or can_lock_topic or can_change_privacy %}
             <div class="post-actions">
                 {% if can_edit_topic %}
-                    <a class="button-link" href="/topics/{{ topic.id }}/edit">Edit Topic</a>
+                    <a class="button-link" href="/forum/topics/{{ topic.id }}/edit">Edit Topic</a>
                 {% endif %}
-                {% if can_delete_topic %}
-                <form action="/topics/{{ topic.id }}/delete" method="post">
+
+                {% if can_change_privacy %}
+                <form action="/forum/topics/{{ topic.id }}/privacy" method="post">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                    <button class="button-link delete-button" type="submit">Delete Topic</button>
+                    <input type="hidden" name="is_private" value="{{ 'false' if topic.is_private else 'true' }}">
+                    <button class="button-link" type="submit">
+                        {{ 'Make Public' if topic.is_private else 'Make Private' }}
+                    </button>
                 </form>
                 {% endif %}
+
                 {% if can_lock_topic %}
-                <form action="/topics/{{ topic.id }}/lock" method="post">
+                <form action="/forum/topics/{{ topic.id }}/lock" method="post">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                    {% if topic.is_locked %}
-                    <input type="hidden" name="is_locked" value="false">
-                    <button class="button-link" type="submit">Unlock Topic</button>
-                    {% else %}
-                    <input type="hidden" name="is_locked" value="true">
-                    <button class="button-link" type="submit">Lock Topic</button>
-                    {% endif %}
+                    <input type="hidden" name="is_locked" value="{{ 'false' if topic.is_locked else 'true' }}">
+                    <button class="button-link" type="submit">
+                        {{ 'Unlock Topic' if topic.is_locked else 'Lock Topic' }}
+                    </button>
+                </form>
+                {% endif %}
+
+                {% if can_delete_topic %}
+                <form action="/forum/topics/{{ topic.id }}/delete" method="post"
+                      onsubmit="return confirm('Delete this topic and all its replies? This cannot be undone.');">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <button class="button-link delete-button" type="submit">Delete Topic</button>
                 </form>
                 {% endif %}
             </div>
@@ -56,20 +78,22 @@
         </article>
 
         <section class="replies-list" aria-label="Topic replies">
-            <h2>Replies ({{ topic.replies | length }})</h2>
+            <h2>{{ topic.replies | length }} {{ 'Reply' if topic.replies | length == 1 else 'Replies' }}</h2>
+
             {% for reply in topic.replies %}
             <article class="reply-card" id="reply-{{ reply.reply_id }}">
-                <h3>Reply #{{ reply.reply_id }}</h3>
-                <p class="post-info">User #{{ reply.author_id }} · {{ reply.created_at }}</p>
+                <p class="post-info">
+                    <strong>{{ reply.author }}</strong> · {{ reply.created_at.strftime('%d %b %Y, %H:%M') }}
+                </p>
                 <p class="post-content">{{ reply.content }}</p>
 
                 {% if current_user and not current_user.is_blocked %}
                 <div class="post-actions">
                     {% if current_user.user_id == reply.author_id and not topic.is_locked %}
-                        <a class="button-link" href="/topics/{{ topic.id }}/replies/{{ reply.reply_id }}/edit">Edit Reply</a>
+                        <a class="button-link" href="/forum/topics/{{ topic.id }}/replies/{{ reply.reply_id }}/edit">Edit Reply</a>
                     {% endif %}
                     {% if current_user.user_id == reply.author_id or current_user.is_admin() %}
-                    <form action="/topics/{{ topic.id }}/replies/{{ reply.reply_id }}/delete" method="post">
+                    <form action="/forum/topics/{{ topic.id }}/replies/{{ reply.reply_id }}/delete" method="post">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                         <button class="button-link delete-button" type="submit">Delete Reply</button>
                     </form>
@@ -81,22 +105,18 @@
                 <p class="page-description">No replies yet.</p>
             {% endfor %}
 
-            {% if not topic.is_locked %}
-                {% if current_user %}
-                    {% if not current_user.is_blocked %}
-                    <p class="page-description">
-                        <a class="button-link" href="/topics/{{ topic.id }}/replies/create">Add Reply</a>
-                    </p>
-                    {% else %}
-                        <p class="page-description">Your account is blocked. You cannot add replies.</p>
-                    {% endif %}
-                {% else %}
-                    <p class="page-description"><a href="/login">Log in</a> to add a reply.</p>
-                {% endif %}
+            {% if can_reply %}
+                <p class="page-description">
+                    <a class="button-link" href="/forum/topics/{{ topic.id }}/replies/create">Add Reply</a>
+                </p>
+            {% elif topic.is_locked %}
+                <p class="page-description">This topic is locked, so new replies are closed.</p>
+            {% elif not current_user %}
+                <p class="page-description"><a href="/login">Log in</a> to add a reply.</p>
+            {% elif current_user.is_blocked %}
+                <p class="page-description">Your account is blocked. You cannot add replies.</p>
             {% endif %}
         </section>
-
-        <p class="page-description"><a href="/topics">Back to Topics</a></p>
     </main>
 
     {{ load_footer() }}

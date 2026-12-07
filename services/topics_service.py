@@ -1,6 +1,5 @@
-from data.models.topics import TopicResponse, TopicCreate, Topic, TopicUpdate, TopicListItem, TopicMember
+from data.models.topics import TopicResponse, TopicCreate, Topic, TopicUpdate, TopicListItem, TopicMember, TopicReply
 from data.models.user import User
-from data.models.reply import Reply
 from data.database import read_query, insert_query, update_query
 from common import permissions, errors
 from services.users_service import get_user_by_id
@@ -30,7 +29,7 @@ def get_topic_by_id(id: int, user: User | None):
     FROM topics AS t
     JOIN users AS u ON t.author_id = u.user_id
     WHERE t.topic_id = ?
-    ''', (id,)) #трябва да го направим да е юзърнейма а не айдито
+    ''', (id,))
 
     topic_replies = read_query('''
     SELECT
@@ -38,13 +37,15 @@ def get_topic_by_id(id: int, user: User | None):
         r.topic_id,
         r.author_id,
         r.content,
-        r.created_at
+        r.created_at,
+        u.username
     FROM replies AS r
+    JOIN users AS u ON u.user_id = r.author_id
     WHERE r.topic_id = ?
-    ORDER BY r.created_at
+    ORDER BY r.created_at, r.reply_id
     ''', (id,))
 
-    all_topic_replies = [Reply.from_query_result(*row) for row in topic_replies]
+    all_topic_replies = [TopicReply.from_query_result(*row) for row in topic_replies]
 
     return TopicResponse.from_query_results(*topic[0], replies=all_topic_replies)
 
@@ -61,7 +62,7 @@ def create_topic(topic: TopicCreate, author: User):
         (?, ?, ?, ?)
     ''', (author.user_id, topic.title, topic.content, topic.is_private))
 
-    return get_topic_by_id(new_topic_id)
+    return get_topic_by_id(new_topic_id, author)
 
 
 #PUT
@@ -82,7 +83,7 @@ def update_topic(topic_id: int, updated_topic: TopicUpdate, user: User):
     WHERE topic_id = ?
     ''', (updated_topic.title, updated_topic.content, topic_id))
 
-    return get_topic_by_id(topic_id)
+    return get_topic_by_id(topic_id, user)
 
 
 #DELETE
@@ -273,6 +274,23 @@ def remove_topic_member(topic_id: int, user: User, member_id: int):
 
 
 
+
+
+def get_topic_permissions(topic_id: int, user: User | None) -> dict:
+    no_permissions = {'can_edit_topic': False, 'can_delete_topic': False, 'can_lock_topic': False,
+                      'can_change_privacy': False, 'can_reply': False}
+
+    topic = _get_topic_model(topic_id)
+    if topic is None or user is None:
+        return no_permissions
+
+    member_ids = _get_topic_member_ids(topic_id)
+
+    return {'can_edit_topic': permissions.can_edit_topic(user, topic),
+            'can_delete_topic': permissions.can_delete_topic(user, topic),
+            'can_lock_topic': permissions.can_lock_topic(user),
+            'can_change_privacy': permissions.can_change_privacy(user, topic),
+            'can_reply': permissions.can_reply(user, topic, member_ids)}
 
 
 def get_topics_count() -> int:

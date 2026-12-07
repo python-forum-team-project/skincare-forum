@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link href="{{ url_for('static', path='/css/styles.css') }}"
+          type="text/css" rel="stylesheet">
+    {% from 'macros.html' import load_header, load_footer %}
+    <title>SkinCare Forum - Error {{ status_code }}</title>
+</head>
+<body>
+    {{ load_header(current_user, csrf_token) }}
+
+    <main>
+        <section class="error-page">
+            <p class="error-code">{{ status_code }}</p>
+            <h1>
+                {% if status_code == 404 %}Page not found
+                {% elif status_code == 401 %}Please log in
+                {% else %}No access
+                {% endif %}
+            </h1>
+            <p class="page-description">{{ message }}</p>
+
+            <p class="post-actions error-actions">
+                {% if status_code == 401 %}
+                    <a class="button-link" href="/login">Log in</a>
+                {% endif %}
+                <a class="button-link" href="/forum/topics">Back to Topics</a>
+            </p>
+        </section>
+    </main>
+
+    {{ load_footer() }}
+</body>
+</html>

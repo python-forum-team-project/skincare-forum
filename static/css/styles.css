@@ -720,3 +720,125 @@ footer p:first-child {
         grid-template-columns: 1fr;
     }
 }
+
+/* ---------- Topics list page ---------- */
+
+.topic-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 12px;
+    padding: 20px;
+    background-color: #ffffff;
+    border: 1px solid #e0d6df;
+    border-radius: 8px;
+}
+
+.topic-filters fieldset {
+    flex: 1 1 200px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.topic-filters label {
+    display: block;
+    margin-bottom: 5px;
+    font-weight: bold;
+}
+
+.topic-filters input, .topic-filters select {
+    width: 100%;
+    height: 48px;
+    padding: 11px 12px;
+    border: 1px solid #bcb4c1;
+    border-radius: 5px;
+    background-color: #ffffff;
+    font: inherit;
+    color: #34333b;
+}
+
+.topic-badges {
+    display: flex;
+    gap: 8px;
+    margin: 10px 0 0;
+}
+
+.badge {
+    padding: 2px 10px;
+    border-radius: 999px;
+    background-color: #eee6f2;
+    color: #59436b;
+    font-size: 13px;
+    font-weight: bold;
+}
+
+.badge-locked {
+    background-color: #f3e3e3;
+    color: #914343;
+}
+
+.pagination {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 16px;
+    margin-bottom: 24px;
+}
+
+/* ---------- Single topic page ---------- */
+
+.breadcrumb {
+    margin: 0 0 12px;
+}
+
+.topic-main h1 {
+    margin-top: 0;
+    text-align: left;
+}
+
+.topic-main .post-content {
+    margin: 20px 0 0;
+    font-size: 17px;
+}
+
+.replies-list h2 {
+    text-align: left;
+}
+
+/* ---------- Error page ---------- */
+
+.error-page {
+    max-width: 560px;
+    margin: 40px auto;
+    padding: 32px;
+    text-align: center;
+    background-color: #ffffff;
+    border: 1px solid #e0d6df;
+    border-radius: 8px;
+}
+
+.error-code {
+    margin: 0;
+    font-size: 56px;
+    font-weight: bold;
+    line-height: 1;
+    color: #c9b8d3;
+}
+
+.error-actions {
+    justify-content: center;
+}
+
+/* ---------- Topic forms ---------- */
+
+.field-hint {
+    display: block;
+    margin-top: 4px;
+    font-size: 13px;
+    color: #655f69;
+}
+
+.post-form .error {
+    margin-top: 0;
+}

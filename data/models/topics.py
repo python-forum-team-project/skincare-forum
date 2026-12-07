@@ -36,6 +36,21 @@ class TopicCreate(TopicUpdate):
 
 
 
+class TopicReply(Reply):
+    author: str
+
+    @classmethod
+    def from_query_result(cls, reply_id, topic_id, author_id, content, created_at, author):
+        return cls(
+            reply_id=reply_id,
+            topic_id=topic_id,
+            author_id=author_id,
+            content=content,
+            created_at=created_at,
+            author=author)
+
+
+
 class TopicResponse(BaseModel):
     id: int
     author: str
@@ -44,7 +59,7 @@ class TopicResponse(BaseModel):
     created_at: datetime
     is_locked: bool
     is_private: bool
-    replies: list[Reply] = []
+    replies: list[TopicReply] = []
 
     @classmethod
     def from_query_results(cls, id, author, title, content, created_at, is_locked, is_private, replies):
