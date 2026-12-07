@@ -34,6 +34,22 @@ class TopicUpdate(BaseModel):
 class TopicCreate(TopicUpdate):
     is_private: bool = False
 
+class TopicReply(Reply):
+    author: str
+
+    @classmethod
+    def from_query_result(cls, reply_id, topic_id, author_id, content, created_at, author):
+        return cls(
+            reply_id=reply_id,
+            topic_id=topic_id,
+            author_id=author_id,
+            content=content,
+            created_at=created_at,
+            author=author)
+
+
+
+
 
 
 class TopicResponse(BaseModel):

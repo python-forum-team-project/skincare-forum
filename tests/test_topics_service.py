@@ -32,8 +32,8 @@ def make_topic_update(title='An updated topic title', content='Updated content t
 
 TOPIC_MODEL_ROW = (1, 4, VALID_TITLE, VALID_CONTENT, False, False)
 TOPIC_ROW = (1, 'test_user', VALID_TITLE, VALID_CONTENT, '2026-11-21 12:00:00', False, False)
-REPLY_ROW_1 = (10, 1, 5, 'First reply', '2026-11-21 12:05:00')
-REPLY_ROW_2 = (11, 1, 6, 'Second reply', '2026-11-21 12:10:00')
+REPLY_ROW_1 = (10, 1, 5, 'First reply', '2026-11-21 12:05:00', 'nora')
+REPLY_ROW_2 = (11, 1, 6, 'Second reply', '2026-11-21 12:10:00', 'petar_g')
 
 
 
@@ -79,7 +79,7 @@ class DeleteTopic_Should(unittest.TestCase):
 
 
 @patch('services.topics_service.TopicResponse')
-@patch('services.topics_service.Reply')
+@patch('services.topics_service.TopicReply')
 @patch('services.topics_service.read_query')
 class GetTopicById_Should(unittest.TestCase):
 
@@ -594,3 +594,65 @@ class FetchTopicMembers_Should(unittest.TestCase):
         mock_read.return_value = []
 
         self.assertEqual([], topics_service._fetch_topic_members(1))
+
+
+
+@patch('services.topics_service._get_topic_member_ids', return_value=[])
+@patch('services.topics_service._get_topic_model')
+class GetTopicPermissions_Should(unittest.TestCase):
+
+    def test_returnsAllFalse_whenTopicDoesNotExist(self, mock_get, mock_members):
+        mock_get.return_value = None
+
+        result = topics_service.get_topic_permissions(99, make_user())
+
+        self.assertFalse(any(result.values()))
+
+    def test_returnsAllFalse_forGuest(self, mock_get, mock_members):
+        mock_get.return_value = make_topic()
+
+        result = topics_service.get_topic_permissions(1, None)
+
+        self.assertFalse(any(result.values()))
+        mock_members.assert_not_called()
+
+    def test_authorCanEditDeleteChangePrivacyAndReply_butNotLock(self, mock_get, mock_members):
+        mock_get.return_value = make_topic(author_id=4)
+
+        result = topics_service.get_topic_permissions(1, make_user(user_id=4))
+
+        self.assertEqual({'can_edit_topic': True, 'can_delete_topic': True, 'can_lock_topic': False,
+                          'can_change_privacy': True, 'can_reply': True}, result)
+
+    def test_adminCanDeleteLockAndChangePrivacy_butNotEditOthersTopic(self, mock_get, mock_members):
+        mock_get.return_value = make_topic(author_id=4)
+
+        result = topics_service.get_topic_permissions(1, make_user(user_id=1, role='admin'))
+
+        self.assertEqual({'can_edit_topic': False, 'can_delete_topic': True, 'can_lock_topic': True,
+                          'can_change_privacy': True, 'can_reply': True}, result)
+
+    def test_otherUserCanOnlyReply_toPublicTopic(self, mock_get, mock_members):
+        mock_get.return_value = make_topic(author_id=4)
+
+        result = topics_service.get_topic_permissions(1, make_user(user_id=7))
+
+        self.assertEqual({'can_edit_topic': False, 'can_delete_topic': False, 'can_lock_topic': False,
+                          'can_change_privacy': False, 'can_reply': True}, result)
+
+    def test_nobodyCanReply_whenTopicIsLocked(self, mock_get, mock_members):
+        mock_get.return_value = make_topic(author_id=4, is_locked=True)
+
+        result = topics_service.get_topic_permissions(1, make_user(user_id=4))
+
+        self.assertFalse(result['can_reply'])
+        self.assertFalse(result['can_edit_topic'])
+
+    def test_memberCanReply_toPrivateTopic(self, mock_get, mock_members):
+        mock_get.return_value = make_topic(author_id=4, is_private=True)
+        mock_members.return_value = [6]
+
+        result = topics_service.get_topic_permissions(5, make_user(user_id=6))
+
+        self.assertTrue(result['can_reply'])
+        mock_members.assert_called_once_with(5)
