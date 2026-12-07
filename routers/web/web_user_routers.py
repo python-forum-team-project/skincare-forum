@@ -183,12 +183,7 @@ def login_user(request: Request, username: str = Form(...), password: str = Form
         return templates.TemplateResponse(request=request, name='login.html',
                                           context={'error': 'Invalid username or password', 'current_user': None, 'csrf_token': csrf_token}, status_code=401)
 
-    token, error = create_token(logged_or_not.user_id)
-
-    if error == 'already_logged_in':
-        return templates.TemplateResponse(request=request, name='login.html',
-                                          context={'error': 'You are already logged in on another device',
-                                                   'current_user': None, 'csrf_token': csrf_token}, status_code=409)
+    token, _ = create_token(logged_or_not.user_id)
 
     if token is None:
         return templates.TemplateResponse(request=request, name='login.html',

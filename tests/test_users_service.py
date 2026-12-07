@@ -190,13 +190,16 @@ class ChangePassword_Should(unittest.TestCase):
         self.data = PasswordUpdate(current_password='old-password', new_password='new-password',
                                    confirm_password='new-password')
 
-    def test_savesOnlyNewHash_andExpiresSession(self, mock_read, mock_verify, mock_hash, mock_update, mock_delete):
+    def test_savesOnlyNewHash_andExpiresAllUserSessions(self, mock_read, mock_verify, mock_hash, mock_update, mock_delete):
+        mock_update.return_value = 3
+
         self.assertEqual((True, None), users_service.change_password(self.user, self.data))
 
         mock_verify.assert_called_once_with('old-password', 'old-hash')
         mock_hash.assert_called_once_with('new-password')
         sql, params = mock_update.call_args.args
         self.assertEqual(('new-hash', 4, 'deleted password', 'old-hash'), params)
+        self.assertIn('LEFT JOIN user_sessions s ON s.user_id = u.user_id', sql)
         self.assertIn('SET u.password_hash = ?, s.expires_at = UTC_TIMESTAMP()', sql)
         self.assertIn('u.is_blocked = FALSE AND u.password_hash != ? AND BINARY u.password_hash = ?', sql)
         mock_delete.assert_called_once_with(4, expired_only=True)

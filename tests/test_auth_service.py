@@ -119,10 +119,10 @@ class Token_Should(unittest.TestCase):
 
                 self.assertIsNone(auth_service.get_session_from_token(token))
 
-    @patch('services.auth_service.create_session', return_value=(None, 'already_logged_in'))
-    def test_returnsDuplicateLoginError_withoutSigningToken(self, mock_create):
+    @patch('services.auth_service.create_session', return_value=(None, 'session_failed'))
+    def test_returnsSessionError_withoutSigningToken(self, mock_create):
         with patch('services.auth_service.jwt.encode') as mock_encode:
-            self.assertEqual((None, 'already_logged_in'), auth_service.create_token(4))
+            self.assertEqual((None, 'session_failed'), auth_service.create_token(4))
 
         mock_create.assert_called_once()
         mock_encode.assert_not_called()

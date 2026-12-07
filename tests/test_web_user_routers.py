@@ -389,16 +389,6 @@ class WebLogin_Should(unittest.TestCase):
         self.assertEqual(401, mock_template.call_args.kwargs['status_code'])
         mock_token.assert_not_called()
 
-    def test_returns409_whenUserAlreadyHasSession(self, mock_login, mock_token, mock_template):
-        mock_login.return_value = make_user()
-        mock_token.return_value = (None, 'already_logged_in')
-
-        web_user_routers.login_user(make_request(), 'test_user', 'password123', 'test-csrf')
-
-        self.assertEqual(409, mock_template.call_args.kwargs['status_code'])
-        self.assertEqual('You are already logged in on another device', mock_template.call_args.kwargs['context']['error'])
-        mock_token.assert_called_once_with(4)
-
     def test_returns500_whenSessionCannotBeCreated(self, mock_login, mock_token, mock_template):
         mock_login.return_value = make_user()
         mock_token.return_value = (None, 'session_failed')

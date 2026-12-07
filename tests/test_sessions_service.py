@@ -29,14 +29,28 @@ class CreateSession_Should(unittest.TestCase):
         self.assertGreaterEqual(created_at, before)
         self.assertEqual(datetime(2026, 12, 5, 13, 0), expires)
 
-    def test_returnsAlreadyLoggedIn_whenUserHasActiveSession(self, mock_token, mock_insert, mock_update):
+    def test_insertsEachSession_withItsOwnExpiration(self, mock_token, mock_insert, mock_update):
+        mock_token.side_effect = ['first-session', 'second-session']
+        first_expiry = datetime(2026, 12, 5, 13, 0, tzinfo=timezone.utc)
+        second_expiry = first_expiry + timedelta(minutes=10)
+
+        self.assertEqual(('first-session', None), sessions_service.create_session(4, first_expiry))
+        self.assertEqual(('second-session', None), sessions_service.create_session(4, second_expiry))
+
+        first_insert, second_insert = mock_insert.call_args_list
+        self.assertEqual((4, 'first-session'), first_insert.args[1][:2])
+        self.assertEqual((4, 'second-session'), second_insert.args[1][:2])
+        self.assertEqual(first_expiry.replace(tzinfo=None), first_insert.args[1][-1])
+        self.assertEqual(second_expiry.replace(tzinfo=None), second_insert.args[1][-1])
+
+    def test_returnsSessionFailed_whenSessionIdAlreadyExists(self, mock_token, mock_insert, mock_update):
         error = IntegrityError('Duplicate entry')
         error.errno = 1062
         mock_insert.side_effect = error
 
         result = sessions_service.create_session(4, datetime.now(timezone.utc))
 
-        self.assertEqual((None, 'already_logged_in'), result)
+        self.assertEqual((None, 'session_failed'), result)
         mock_insert.assert_called_once()
 
     def test_propagatesOtherIntegrityErrors(self, mock_token, mock_insert, mock_update):
@@ -64,12 +78,13 @@ class ReadSession_Should(unittest.TestCase):
 
         self.assertFalse(sessions_service.is_session_valid(4, 'invalid-session'))
 
-    def test_countsOnlyRecentUnexpiredSessionsOfUnblockedUsers(self, mock_read):
+    def test_countsDistinctUsers_withRecentUnexpiredSessions(self, mock_read):
         mock_read.return_value = [(3,)]
 
         self.assertEqual(3, sessions_service.get_online_users_count())
         sql, params = mock_read.call_args.args
         self.assertEqual((5,), params)
+        self.assertIn('COUNT(DISTINCT s.user_id)', sql)
         self.assertIn('s.last_seen > UTC_TIMESTAMP() - INTERVAL ? MINUTE', sql)
         self.assertIn('s.expires_at > UTC_TIMESTAMP()', sql)
         self.assertIn('u.is_blocked = FALSE', sql)
@@ -85,6 +100,7 @@ class ReadSession_Should(unittest.TestCase):
         self.assertEqual({4, 9}, sessions_service.get_online_user_ids([4, 7, 9]))
         sql, params = mock_read.call_args.args
         self.assertEqual((5, 4, 7, 9), params)
+        self.assertIn('SELECT DISTINCT s.user_id', sql)
         self.assertIn('s.user_id IN (?, ?, ?)', sql)
         self.assertIn('s.last_seen > UTC_TIMESTAMP() - INTERVAL ? MINUTE', sql)
         self.assertIn('s.expires_at > UTC_TIMESTAMP()', sql)
@@ -119,7 +135,7 @@ class UpdateSession_Should(unittest.TestCase):
         self.assertFalse(sessions_service.delete_session(4, 'session-id'))
 
     def test_deletesSessionsForTargetUser(self, mock_update):
-        mock_update.return_value = 1
+        mock_update.return_value = 3
 
         self.assertTrue(sessions_service.delete_user_sessions(7))
         mock_update.assert_called_once_with('DELETE FROM user_sessions WHERE user_id = ?', (7,))

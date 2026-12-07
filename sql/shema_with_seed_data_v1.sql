@@ -35,11 +35,12 @@ CREATE TABLE `users` (
 
 
 CREATE TABLE `user_sessions` (
-    user_id INT NOT NULL PRIMARY KEY,
-    session_id VARCHAR(64) NOT NULL UNIQUE,
+    user_id INT NOT NULL,
+    session_id VARCHAR(64) NOT NULL PRIMARY KEY,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     last_seen DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     expires_at DATETIME NOT NULL,
+    INDEX idx_user_sessions_user_id (user_id),
     FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
 );
 

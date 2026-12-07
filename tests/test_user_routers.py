@@ -1,9 +1,9 @@
 import unittest
+from http.cookies import SimpleCookie
 from io import BytesIO
 from unittest.mock import AsyncMock, Mock, patch
 from fastapi import FastAPI, HTTPException, UploadFile
 from fastapi.security import HTTPAuthorizationCredentials
-from mariadb import IntegrityError
 
 with patch.dict('os.environ', {'JWT_SECRET': 'test-secret'}):
     from routers.api import user_routers
@@ -99,16 +99,6 @@ class LoginUser_Should(unittest.TestCase):
         self.assertEqual(401, error.exception.status_code)
         mock_token.assert_not_called()
 
-    def test_raises409_whenUserAlreadyHasSession(self, mock_login, mock_token):
-        mock_login.return_value = make_user()
-        mock_token.return_value = (None, 'already_logged_in')
-
-        with self.assertRaises(HTTPException) as error:
-            user_routers.login_user(LoginData(username='test_user', password='password123'))
-
-        self.assertEqual(409, error.exception.status_code)
-        self.assertEqual('User is already logged in', error.exception.detail)
-
     def test_raises500_whenSessionCannotBeCreated(self, mock_login, mock_token):
         mock_login.return_value = make_user()
         mock_token.return_value = (None, 'session_failed')
@@ -122,41 +112,34 @@ class LoginUser_Should(unittest.TestCase):
 @patch('services.auth_service.SECRET_KEY', 'test-secret-for-shared-session-tests')
 @patch('services.sessions_service.update_query')
 @patch('services.sessions_service.insert_query')
-@patch('routers.web.web_user_routers.templates')
 @patch('routers.web.web_user_routers.login', return_value=make_user())
 @patch('routers.api.user_routers.login', return_value=make_user())
 class SharedLoginSession_Should(unittest.TestCase):
 
-    def test_bothLoginRoutesRejectSessionCreatedByOtherRoute(self, mock_api_login, mock_web_login,
-                                                             mock_templates, mock_insert, mock_update):
-        error = IntegrityError('Duplicate entry')
-        error.errno = 1062
+    def test_bothLoginRoutesCreateIndependentSessions(self, mock_api_login, mock_web_login, mock_insert, mock_update):
         request = Mock()
         request.session = {'csrf_token': 'test-csrf'}
         data = LoginData(username='test_user', password='password123')
-        session_users = set()
 
-        def insert_session(sql, params):
-            user_id = params[0]
-            if user_id in session_users:
-                raise error
-            session_users.add(user_id)
-            return 1
-
-        mock_insert.side_effect = insert_session
-        self.assertEqual('bearer', user_routers.login_user(data)['token_type'])
-        web_user_routers.login_user(request, data.username, data.password, 'test-csrf')
-        self.assertEqual(409, mock_templates.TemplateResponse.call_args.kwargs['status_code'])
-
-        session_users.clear()
+        api_login = user_routers.login_user(data)
         response = web_user_routers.login_user(request, data.username, data.password, 'test-csrf')
-        self.assertEqual(303, response.status_code)
-        self.assertIn('access_token=', response.headers['set-cookie'])
-        with self.assertRaises(HTTPException) as duplicate:
-            user_routers.login_user(data)
 
-        self.assertEqual(409, duplicate.exception.status_code)
-        self.assertEqual([4, 4, 4, 4], [call.args[1][0] for call in mock_insert.call_args_list])
+        self.assertEqual('bearer', api_login['token_type'])
+        self.assertEqual(303, response.status_code)
+        web_token = SimpleCookie(response.headers['set-cookie'])['access_token'].value
+        api_session = user_routers.get_session_from_token(api_login['access_token'])
+        web_session = user_routers.get_session_from_token(web_token)
+
+        api_insert, web_insert = mock_insert.call_args_list
+        self.assertEqual(api_session, api_insert.args[1][:2])
+        self.assertEqual(web_session, web_insert.args[1][:2])
+        self.assertEqual(4, api_session[0])
+        self.assertEqual(4, web_session[0])
+        self.assertNotEqual(api_session[1], web_session[1])
+        self.assertEqual(2, mock_update.call_count)
+        for call in mock_update.call_args_list:
+            self.assertIn('WHERE user_id = ? AND expires_at <= UTC_TIMESTAMP()', call.args[0])
+            self.assertEqual((4,), call.args[1])
 
 
 @patch('routers.api.user_routers.delete_session')
@@ -195,14 +178,18 @@ class TerminatedSession_Should(unittest.TestCase):
     @patch('services.sessions_service.update_query', return_value=1)
     @patch('services.sessions_service.read_query')
     @patch('common.auth.get_user_by_id', return_value=make_user())
-    @patch('services.auth_service.create_session', return_value=('session-id', None))
+    @patch('services.auth_service.create_session', side_effect=[('first-session', None), ('second-session', None)])
     @patch('services.auth_service.SECRET_KEY', 'test-secret-for-shared-session-tests')
-    def test_rejectsToken_afterLoggingOut(self, mock_create, mock_get, mock_read, mock_update):
+    def test_rejectsOnlyTheTokenThatLoggedOut(self, mock_create, mock_get, mock_read, mock_update):
         token, error = user_routers.create_token(4)
+        other_token, other_error = user_routers.create_token(4)
         self.assertIsNone(error)
+        self.assertIsNone(other_error)
         assert isinstance(token, str)
+        assert isinstance(other_token, str)
         credentials = HTTPAuthorizationCredentials(scheme='Bearer', credentials=token)
-        mock_read.side_effect = [[('session-id',)], []]
+        other_credentials = HTTPAuthorizationCredentials(scheme='Bearer', credentials=other_token)
+        mock_read.side_effect = [[('first-session',)], [], [('second-session',)]]
 
         self.assertEqual(make_user(), user_routers.get_current_user(credentials))
         self.assertEqual({'message': 'Successfully logged out'}, user_routers.logout_user(credentials))
@@ -211,9 +198,14 @@ class TerminatedSession_Should(unittest.TestCase):
             user_routers.get_current_user(credentials)
 
         self.assertEqual(401, rejected.exception.status_code)
-        mock_update.assert_called_with('DELETE FROM user_sessions WHERE user_id = ? AND session_id = ?',
-                                       (4, 'session-id'))
-        self.assertEqual(2, mock_update.call_count)
+        self.assertEqual(make_user(), user_routers.get_current_user(other_credentials))
+        first_seen, deleted, second_seen = mock_update.call_args_list
+        self.assertEqual((4, 'first-session'), first_seen.args[1])
+        self.assertEqual(('DELETE FROM user_sessions WHERE user_id = ? AND session_id = ?', (4, 'first-session')),
+                         deleted.args)
+        self.assertEqual((4, 'second-session'), second_seen.args[1])
+        self.assertEqual([(4, 'first-session'), (4, 'first-session'), (4, 'second-session')],
+                         [call.args[1] for call in mock_read.call_args_list])
 
 
 class OnlineUsers_Should(unittest.TestCase):

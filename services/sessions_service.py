@@ -25,7 +25,7 @@ def create_session(user_id: int, expires_at: datetime) -> tuple[str | None, str 
 
     except IntegrityError as error:
         if error.errno == 1062:
-            return None, 'already_logged_in'
+            return None, 'session_failed'
 
         raise
 
@@ -74,7 +74,7 @@ def delete_user_sessions(user_id: int, expired_only: bool = False) -> bool:
 
 
 def get_online_users_count() -> int:
-    online_users = read_query('''SELECT COUNT(*) FROM user_sessions s JOIN users u ON s.user_id = u.user_id WHERE s.expires_at > UTC_TIMESTAMP() AND s.last_seen > UTC_TIMESTAMP() - INTERVAL ? MINUTE AND u.is_blocked = FALSE''',
+    online_users = read_query('''SELECT COUNT(DISTINCT s.user_id) FROM user_sessions s JOIN users u ON s.user_id = u.user_id WHERE s.expires_at > UTC_TIMESTAMP() AND s.last_seen > UTC_TIMESTAMP() - INTERVAL ? MINUTE AND u.is_blocked = FALSE''',
                               (ONLINE_TIMEOUT_MINUTES,)
                               )
 
@@ -88,7 +88,7 @@ def get_online_user_ids(user_ids: list[int]) -> set[int]:
     placeholders = ', '.join(['?'] * len(user_ids))
     parameters = (ONLINE_TIMEOUT_MINUTES,) + tuple(user_ids)
 
-    online_users = read_query(f'''SELECT s.user_id FROM user_sessions s JOIN users u ON s.user_id = u.user_id WHERE s.expires_at > UTC_TIMESTAMP() AND s.last_seen > UTC_TIMESTAMP() - INTERVAL ? MINUTE AND u.is_blocked = FALSE AND s.user_id IN ({placeholders})''',
+    online_users = read_query(f'''SELECT DISTINCT s.user_id FROM user_sessions s JOIN users u ON s.user_id = u.user_id WHERE s.expires_at > UTC_TIMESTAMP() AND s.last_seen > UTC_TIMESTAMP() - INTERVAL ? MINUTE AND u.is_blocked = FALSE AND s.user_id IN ({placeholders})''',
                               parameters
                               )
 

@@ -67,10 +67,7 @@ def login_user(data: LoginData) -> dict:
             detail='Invalid username or password'
         )
 
-    token, error = create_token(logged_or_not.user_id)
-
-    if error == 'already_logged_in':
-        raise HTTPException(status_code=409, detail='User is already logged in')
+    token, _ = create_token(logged_or_not.user_id)
 
     if token is None:
         raise HTTPException(status_code=500, detail='Could not create session')
