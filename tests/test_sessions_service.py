@@ -19,9 +19,11 @@ class CreateSession_Should(unittest.TestCase):
         self.assertEqual(('session-id', None), sessions_service.create_session(4, expires_at))
 
         mock_token.assert_called_once_with(32)
-        sql, params = mock_update.call_args.args
+        cleanup, activity = mock_update.call_args_list
+        sql, params = cleanup.args
         self.assertIn('expires_at <= UTC_TIMESTAMP()', sql)
         self.assertEqual((4,), params)
+        self.assertEqual((4, 'session-id'), activity.args[1])
         mock_insert.assert_called_once()
         user_id, session_id, created_at, last_seen, expires = mock_insert.call_args.args[1]
         self.assertEqual((4, 'session-id'), (user_id, session_id))
@@ -119,8 +121,18 @@ class UpdateSession_Should(unittest.TestCase):
 
         sql, params = mock_update.call_args.args
         self.assertEqual((4, 'session-id'), params)
-        self.assertIn('SET last_seen = UTC_TIMESTAMP()', sql)
-        self.assertIn('WHERE user_id = ? AND session_id = ? AND expires_at > UTC_TIMESTAMP()', sql)
+        self.assertIn('s.last_seen = GREATEST(s.last_seen, UTC_TIMESTAMP())', sql)
+        self.assertIn('u.last_active_at = GREATEST(COALESCE(u.last_active_at, UTC_TIMESTAMP()), UTC_TIMESTAMP())', sql)
+        self.assertIn('WHERE u.user_id = ? AND s.session_id = ? AND s.expires_at > UTC_TIMESTAMP()', sql)
+        self.assertIn('AND u.is_blocked = FALSE', sql)
+        self.assertIn('OR u.last_active_at IS NULL OR u.last_active_at < UTC_TIMESTAMP()', sql)
+
+    @patch('services.sessions_service.read_query', return_value=[(4, datetime(2026, 12, 7, 18, 35)), (7, None)])
+    def test_readsLastActiveFromUsers_withoutRequiringSessions(self, mock_read, mock_update):
+        self.assertEqual({}, sessions_service.get_last_active_times([]))
+        self.assertEqual({4: datetime(2026, 12, 7, 18, 35), 7: None}, sessions_service.get_last_active_times([4, 7]))
+        mock_read.assert_called_once_with('SELECT user_id, last_active_at FROM users WHERE user_id IN (?, ?)', (4, 7))
+        mock_update.assert_not_called()
 
     def test_deletesOnlyTheMatchingSession(self, mock_update):
         mock_update.return_value = 1

@@ -6,14 +6,15 @@ from data.models.user import UserCreate, LoginData, UserUpdate, PasswordUpdate, 
 from fastapi import Form
 from pydantic import ValidationError
 from services.auth_service import create_token, EXPIRE_MINUTES, get_session_from_token
-from common.auth import get_web_current_user
+from common.auth import get_current_admin, get_web_current_user
 from common.csrf import csrf_context, verify_csrf
 from common.permissions import can_create_topic
 from services.avatar_service import save_avatar, delete_avatar
-from services.users_service import check_admin_avatar_access, change_password, EMAIL_VERIFICATION_EXPIRE_MINUTES
+from services.users_service import check_admin_avatar_access, change_password, get_admin_user_profile, EMAIL_VERIFICATION_EXPIRE_MINUTES
 from services.email_service import get_pending_registration, get_check_email_registration
-from services.sessions_service import delete_session, get_online_user_ids
+from services.sessions_service import delete_session, get_online_user_ids, get_last_active_times
 from services.topics_service import get_user_topics
+from services.replies_service import get_admin_replies_by_author
 from os import environ
 
 COOKIE_SECURE = environ.get('COOKIE_SECURE', 'False').lower() == 'true'
@@ -379,12 +380,40 @@ def admin_search(request: Request, search: str = '', limit: int = Query(20, ge=1
             user_ids.append(user.user_id)
 
     online_user_ids = get_online_user_ids(user_ids)
+    last_active_times = get_last_active_times(user_ids)
 
     message = request.session.pop('success_message', None)
     error_message = request.session.pop('error_message', None)
 
     return templates.TemplateResponse(request=request, name='admin_panel.html',
-                                      context={'error': error_message, 'message': message, 'current_user': current_user, 'result': result, 'search': search, 'limit': limit, 'offset': offset, 'online_user_ids': online_user_ids})
+                                      context={'error': error_message, 'message': message, 'current_user': current_user, 'result': result, 'search': search, 'limit': limit, 'offset': offset, 'online_user_ids': online_user_ids,
+                                               'last_active_times': last_active_times})
+
+
+@web_user_router.get('/admin/users/{user_id}/activity', response_class=HTMLResponse)
+def admin_user_activity(request: Request, user_id: int):
+    current_user = get_web_current_user(request)
+
+    if current_user is None:
+        return RedirectResponse(url='/login', status_code=303)
+
+    get_current_admin(current_user)
+    user = get_admin_user_profile(user_id)
+
+    if user is None:
+        raise HTTPException(status_code=404, detail='User not found')
+
+    if user.is_admin() and not current_user.is_owner():
+        raise HTTPException(status_code=403, detail='Cannot view activity of an Admin or Owner')
+
+    topics = get_user_topics(user_id)
+    replies = get_admin_replies_by_author(user_id)
+    online_user_ids = get_online_user_ids([user_id])
+    last_active_at = get_last_active_times([user_id]).get(user_id)
+
+    return templates.TemplateResponse(request=request, name='admin_user_activity.html', headers={'Cache-Control': 'no-store'},
+                                      context={'current_user': current_user, 'user': user, 'topics': topics, 'replies': replies,
+                                               'online_user_ids': online_user_ids, 'last_active_at': last_active_at})
 
 
 @web_user_router.post('/admin/users/{user_id}/delete')

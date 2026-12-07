@@ -567,6 +567,19 @@ def admin_search_users(current_user: User, search: str, limit: int, offset: int)
     return users
 
 
+def get_admin_user_profile(user_id: int) -> UserProfile | None:
+    rows = read_query('''SELECT u.user_id, u.username, r.role_name, u.is_blocked, u.first_name, u.last_name, u.email, u.is_email_verified, u.avatar_url, (u.password_hash = 'deleted password') AS is_deleted FROM users u JOIN roles r ON u.role_id = r.role_id WHERE u.user_id = ?''',
+                      (user_id,)
+                      )
+
+    if not rows:
+        return None
+
+    user = UserProfile.from_query_result(*rows[0][:-1])
+    user.is_deleted = bool(rows[0][-1])
+    return user
+
+
 def get_all_users_count() -> int:
     result = read_query("SELECT COUNT(*) FROM users")
 

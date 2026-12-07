@@ -29,6 +29,8 @@ def create_session(user_id: int, expires_at: datetime) -> tuple[str | None, str 
 
         raise
 
+    update_last_seen(user_id, session_id)
+
     return session_id, None
 
 
@@ -43,7 +45,7 @@ def is_session_valid(user_id: int, session_id: str) -> bool:
 
 
 def update_last_seen(user_id: int, session_id: str) -> None:
-    update_query('''UPDATE user_sessions SET last_seen = UTC_TIMESTAMP() WHERE user_id = ? AND session_id = ? AND expires_at > UTC_TIMESTAMP()''',
+    update_query('''UPDATE users u JOIN user_sessions s ON s.user_id = u.user_id SET s.last_seen = GREATEST(s.last_seen, UTC_TIMESTAMP()), u.last_active_at = GREATEST(COALESCE(u.last_active_at, UTC_TIMESTAMP()), UTC_TIMESTAMP()) WHERE u.user_id = ? AND s.session_id = ? AND s.expires_at > UTC_TIMESTAMP() AND u.is_blocked = FALSE AND (s.last_seen < UTC_TIMESTAMP() OR u.last_active_at IS NULL OR u.last_active_at < UTC_TIMESTAMP())''',
                  (user_id, session_id)
                  )
 
@@ -98,3 +100,15 @@ def get_online_user_ids(user_ids: list[int]) -> set[int]:
         result.add(row[0])
 
     return result
+
+
+def get_last_active_times(user_ids: list[int]) -> dict[int, datetime | None]:
+    if not user_ids:
+        return {}
+
+    placeholders = ', '.join(['?'] * len(user_ids))
+    rows = read_query(f'''SELECT user_id, last_active_at FROM users WHERE user_id IN ({placeholders})''',
+                      tuple(user_ids)
+                      )
+
+    return dict(rows)

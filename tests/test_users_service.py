@@ -791,6 +791,22 @@ class AdminSearchUsers_Should(unittest.TestCase):
         self.assertIn("(u.password_hash = 'deleted password') AS is_deleted", mock_read.call_args[0][0])
 
 
+class AdminUserProfile_Should(unittest.TestCase):
+
+    @patch('services.users_service.read_query')
+    def test_returnsSelectedProfile_withDeletedStatus(self, mock_read):
+        mock_read.side_effect = [[(7, 'deleted7', 'user', True, 'Deleted', 'Deleted', 'deleted7@deleted.com', False, None, True)], []]
+
+        profile = users_service.get_admin_user_profile(7)
+
+        self.assertEqual(7, profile.user_id)
+        self.assertTrue(profile.is_deleted)
+        sql, params = mock_read.call_args.args
+        self.assertIn('WHERE u.user_id = ?', sql)
+        self.assertEqual((7,), params)
+        self.assertIsNone(users_service.get_admin_user_profile(99))
+
+
 @patch('services.users_service.read_query')
 class UserCounts_Should(unittest.TestCase):
 

@@ -1,4 +1,5 @@
 import unittest
+from datetime import datetime
 from io import BytesIO
 from unittest.mock import AsyncMock, Mock, patch
 from fastapi import FastAPI, HTTPException, UploadFile
@@ -6,6 +7,7 @@ from fastapi import FastAPI, HTTPException, UploadFile
 with patch.dict('os.environ', {'JWT_SECRET': 'test-secret'}):
     from routers.web import web_user_routers
 from data.models.topics import TopicListItem
+from data.models.reply import Reply
 from data.models.user import User, UserProfile
 
 
@@ -1141,6 +1143,90 @@ class WebAdminAvatar_Should(unittest.TestCase):
         mock_delete.assert_not_called()
 
 
+@patch('routers.web.web_user_routers.get_admin_replies_by_author', return_value=[])
+@patch('routers.web.web_user_routers.get_user_topics', return_value=[])
+@patch('routers.web.web_user_routers.get_admin_user_profile')
+@patch('routers.web.web_user_routers.get_web_current_user')
+class WebAdminActivity_Should(unittest.TestCase):
+
+    def test_redirectsGuests_andRejectsOtherRoles(self, mock_user, mock_profile, mock_topics, mock_replies):
+        mock_user.return_value = None
+        self.assertEqual('/login', web_user_routers.admin_user_activity(make_request(), 7).headers['location'])
+
+        for role in ('user', 'moderator'):
+            with self.subTest(role=role):
+                mock_user.return_value = make_user(role=role)
+                with self.assertRaises(HTTPException) as error:
+                    web_user_routers.admin_user_activity(make_request(), 7)
+
+                self.assertEqual(403, error.exception.status_code)
+
+        mock_profile.assert_not_called()
+        mock_topics.assert_not_called()
+        mock_replies.assert_not_called()
+
+    def test_rejectsProtectedAndMissingUsers_beforeLoadingContent(self, mock_user, mock_profile, mock_topics, mock_replies):
+        mock_user.return_value = make_user(role='admin')
+
+        for profile, status in ((make_user(7, 'admin'), 403), (make_user(7, 'owner'), 403), (None, 404)):
+            with self.subTest(profile=profile):
+                mock_profile.return_value = profile
+                with self.assertRaises(HTTPException) as error:
+                    web_user_routers.admin_user_activity(make_request(), 7)
+
+                self.assertEqual(status, error.exception.status_code)
+
+        mock_topics.assert_not_called()
+        mock_replies.assert_not_called()
+
+    @patch('routers.web.web_user_routers.get_online_user_ids', return_value={7})
+    @patch('routers.web.web_user_routers.get_last_active_times', return_value={7: datetime(2026, 12, 7, 18, 35)})
+    def test_rendersActivityAndTopicLinks_forSelectedUser(self, mock_active, mock_online, mock_user, mock_profile, mock_topics, mock_replies):
+        mock_user.return_value = make_user(role='admin')
+        mock_profile.return_value = UserProfile.from_query_result(7, 'selected_user', 'user', False, 'Test', 'User', 'test@example.com', True)
+        mock_topics.return_value = [TopicListItem.from_query_results(8, 'selected_user', 'Newest topic', '2026-12-07 12:00:00', True, True, 2),
+                                    TopicListItem.from_query_results(4, 'selected_user', 'Older topic', '2026-12-06 12:00:00', False, False, 0)]
+        mock_replies.return_value = [(Reply.from_query_result(3, 8, 7, 'Newest reply', '2026-12-07 16:00:00'), 'Newest topic'),
+                                     (Reply.from_query_result(2, 4, 7, 'Older reply', '2026-12-06 16:00:00'), 'Older topic')]
+        request = make_request()
+        request.scope = {'type': 'http'}
+        request.url_for.return_value = '/static/css/styles.css'
+
+        response = web_user_routers.admin_user_activity(request, 7)
+        html = response.body.decode()
+
+        self.assertEqual(200, response.status_code)
+        self.assertIn('selected_user', html)
+        self.assertIn('07.12.2026 18:35', html)
+        self.assertIn('Topics (2)', html)
+        self.assertIn('Replies (2)', html)
+        self.assertLess(html.index('href="/forum/topics/8">Newest topic'), html.index('href="/forum/topics/4">Older topic'))
+        self.assertLess(html.index('Newest reply'), html.index('Older reply'))
+        self.assertEqual(2, html.count('href="/forum/topics/8"'))
+        self.assertIn('>Online</small>', html)
+        mock_profile.assert_called_once_with(7)
+        mock_topics.assert_called_once_with(7)
+        mock_replies.assert_called_once_with(7)
+        mock_active.assert_called_once_with([7])
+        mock_online.assert_called_once_with([7])
+
+    @patch('routers.web.web_user_routers.get_online_user_ids', return_value=set())
+    @patch('routers.web.web_user_routers.get_last_active_times', return_value={7: None})
+    def test_ownerCanViewProtectedAccount_withNoRecordedActivity(self, mock_active, mock_online, mock_user, mock_profile, mock_topics, mock_replies):
+        mock_user.return_value = make_user(role='owner')
+        mock_profile.return_value = UserProfile.from_query_result(7, 'selected_user', 'admin', False, 'Test', 'User', 'test@example.com', False)
+        request = make_request()
+        request.scope = {'type': 'http'}
+        request.url_for.return_value = '/static/css/styles.css'
+
+        html = web_user_routers.admin_user_activity(request, 7).body.decode()
+
+        self.assertIn("This user hasn't created any topics yet.", html)
+        self.assertIn("This user hasn't posted any replies yet.", html)
+        self.assertIn('Never', html)
+        self.assertIn('>Offline</small>', html)
+
+
 class WebAdmin_Should(unittest.TestCase):
 
     def setUp(self):
@@ -1190,16 +1276,19 @@ class WebAdmin_Should(unittest.TestCase):
         self.assertNotIn('error_message', self.request.session)
 
     @patch('routers.web.web_user_routers.templates')
+    @patch('routers.web.web_user_routers.get_last_active_times', return_value={7: datetime(2026, 12, 7, 18, 35)})
     @patch('routers.web.web_user_routers.get_online_user_ids', return_value={7})
     @patch('routers.web.web_user_routers.admin_search_users')
-    def test_passesOnlineIdsForUsersOnCurrentPage(self, mock_search, mock_online, mock_templates):
+    def test_passesActivityForUsersOnCurrentPage(self, mock_search, mock_online, mock_active, mock_templates):
         mock_search.return_value = [make_user(7), make_user(8)]
 
         web_user_routers.admin_search(self.request, '', 20, 0)
 
         mock_online.assert_called_once_with([7, 8])
+        mock_active.assert_called_once_with([7, 8])
         context = mock_templates.TemplateResponse.call_args.kwargs['context']
         self.assertEqual({7}, context['online_user_ids'])
+        self.assertEqual(mock_active.return_value, context['last_active_times'])
 
     @patch('routers.web.web_user_routers.admin_set_blocked', return_value=(True, None))
     def test_storesSuccessMessage_whenUserIsBlocked(self, mock_block):

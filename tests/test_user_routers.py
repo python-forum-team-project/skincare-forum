@@ -136,10 +136,12 @@ class SharedLoginSession_Should(unittest.TestCase):
         self.assertEqual(4, api_session[0])
         self.assertEqual(4, web_session[0])
         self.assertNotEqual(api_session[1], web_session[1])
-        self.assertEqual(2, mock_update.call_count)
-        for call in mock_update.call_args_list:
+        first_cleanup, first_activity, second_cleanup, second_activity = mock_update.call_args_list
+        for call in (first_cleanup, second_cleanup):
             self.assertIn('WHERE user_id = ? AND expires_at <= UTC_TIMESTAMP()', call.args[0])
             self.assertEqual((4,), call.args[1])
+        self.assertEqual(api_session, first_activity.args[1])
+        self.assertEqual(web_session, second_activity.args[1])
 
 
 @patch('routers.api.user_routers.delete_session')

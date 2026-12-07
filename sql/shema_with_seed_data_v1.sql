@@ -26,6 +26,7 @@ CREATE TABLE `users` (
   role_id         INT NOT NULL,
   is_blocked      BOOLEAN NOT NULL DEFAULT FALSE,
   avatar_url VARCHAR(512) NULL,
+  last_active_at DATETIME NULL,
   PRIMARY KEY (user_id),
   FOREIGN KEY (role_id) REFERENCES roles (role_id) ON DELETE RESTRICT,
   CONSTRAINT first_name_length CHECK (CHAR_LENGTH(first_name) >= 2),

@@ -67,6 +67,7 @@
                             <th scope="col">Email</th>
                             <th scope="col">Role</th>
                             <th scope="col">Status</th>
+                            <th scope="col">Last Active<br><small>UTC</small></th>
                             <th scope="col">Actions</th>
                             <th scope="col" class="admin-avatar">Profile Photo</th>
                         </tr>
@@ -82,9 +83,15 @@
                         {% for user in result %}
                             <tr>
                                 <td>{{ user.user_id }}</td>
-                                <td>{{ user.first_name }} {{ user.last_name }}</td>
-                                <td>{{ user.username }}</td>
-                                <td>{{ user.email }}<br>
+                                <td class="admin-name">{{ user.first_name }} {{ user.last_name }}</td>
+                                <td class="admin-nowrap">
+                                    {% if current_user.is_owner() or not user.is_admin() %}
+                                        <a href="/admin/users/{{ user.user_id }}/activity">{{ user.username }}</a>
+                                    {% else %}
+                                        {{ user.username }}
+                                    {% endif %}
+                                </td>
+                                <td class="admin-nowrap">{{ user.email }}<br>
                                     {% if user.is_deleted %}
                                         <small>&mdash;</small>
                                     {% elif user.is_email_verified %}
@@ -93,9 +100,9 @@
                                         <small class="status-unverified">Unverified</small>
                                     {% endif %}
                                 </td>
-                                <td>{{ user.role_name }}</td>
+                                <td class="admin-nowrap">{{ user.role_name }}</td>
 
-                                <td>
+                                <td class="admin-nowrap">
                                     {% if user.is_deleted %}
                                         <span class="post-status">Deleted</span>
                                     {% elif user.is_blocked %}
@@ -111,6 +118,15 @@
                                         {% else %}
                                             <small>Offline</small>
                                         {% endif %}
+                                    {% endif %}
+                                </td>
+
+                                <td class="admin-nowrap">
+                                    {% set last_active_at = last_active_times.get(user.user_id) if last_active_times else none %}
+                                    {% if last_active_at %}
+                                        {{ last_active_at.strftime('%d.%m.%Y %H:%M') }}
+                                    {% else %}
+                                        Never
                                     {% endif %}
                                 </td>
 
@@ -260,7 +276,7 @@
                         {% else %}
 
                             <tr>
-                                <td colspan="8">No users found.</td>
+                                <td colspan="9">No users found.</td>
                             </tr>
 
                         {% endfor %}
