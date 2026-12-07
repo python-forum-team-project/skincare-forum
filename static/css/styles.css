@@ -245,6 +245,11 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
     font-weight: bold;
 }
 
+.home-role {
+    margin-top: 4px;
+    font-size: 14px;
+}
+
 .profile-page {
     max-width: 800px;
     overflow-wrap: anywhere;
@@ -311,8 +316,16 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
     background-color: #eee6f2;
 }
 
-.profile-settings, .delete-profile {
+.profile-settings, .profile-topics, .delete-profile {
     margin-top: 24px;
+}
+
+.profile-topics ul {
+    padding-left: 20px;
+}
+
+.profile-topics li + li {
+    margin-top: 12px;
 }
 
 .profile-setting {
@@ -776,6 +789,21 @@ footer p:first-child {
 .badge-locked {
     background-color: #f3e3e3;
     color: #914343;
+}
+
+.profile-role {
+    display: inline-block;
+    vertical-align: middle;
+}
+
+.profile-role-owner {
+    background-color: #f3ead4;
+    color: #665024;
+}
+
+.profile-role-moderator {
+    background-color: #e4ecf5;
+    color: #3f5873;
 }
 
 .pagination {

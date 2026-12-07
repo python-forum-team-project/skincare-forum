@@ -181,6 +181,19 @@ def get_all_topics(search=None, sort='newest', page=1, limit=10, user=None):
     return [TopicListItem.from_query_results(*row) for row in all_topics]
 
 
+def get_user_topics(user_id: int) -> list[TopicListItem]:
+    topics = read_query('''
+    SELECT t.topic_id, u.username, t.title, t.created_at, t.is_locked, t.is_private,
+           (SELECT COUNT(*) FROM replies AS r WHERE r.topic_id = t.topic_id) AS reply_count
+    FROM topics AS t
+    JOIN users AS u ON u.user_id = t.author_id
+    WHERE t.author_id = ?
+    ORDER BY t.created_at DESC, t.topic_id DESC
+    ''', (user_id,))
+
+    return [TopicListItem.from_query_results(*row) for row in topics]
+
+
 def set_topic_privacy(topic_id: int, is_private, user: User):
     topic = _get_topic_model(topic_id)
     if not topic:

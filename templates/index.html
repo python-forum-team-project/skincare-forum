@@ -14,6 +14,15 @@
 
 <body>
     {{ load_header(current_user, csrf_token) }}
+    {% if current_user %}
+        {% if current_user.is_owner() %}
+            <p class="page-description home-role">You are an Owner.</p>
+        {% elif current_user.is_admin() %}
+            <p class="page-description home-role">You are an Administrator.</p>
+        {% elif current_user.role_name == 'moderator' %}
+            <p class="page-description home-role">You are a Moderator.</p>
+        {% endif %}
+    {% endif %}
 
     <main>
         <h1>Welcome to SkinCare® Forum!</h1>

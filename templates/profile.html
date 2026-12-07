@@ -26,7 +26,16 @@
             {% endif %}
 
             <div>
-                <h1>{{ profile.first_name }} {{ profile.last_name }}</h1>
+                <h1>
+                    {{ profile.first_name }} {{ profile.last_name }}
+                    {% if profile.role_name == 'owner' %}
+                        <span class="badge profile-role profile-role-owner">Owner</span>
+                    {% elif profile.role_name == 'admin' %}
+                        <span class="badge profile-role">Admin</span>
+                    {% elif profile.role_name == 'moderator' %}
+                        <span class="badge profile-role profile-role-moderator">Moderator</span>
+                    {% endif %}
+                </h1>
                 <p>{{ profile.username }}</p>
                 <p><strong>Email:</strong> {{ profile.email }}
                     {% if profile.is_email_verified %}
@@ -41,6 +50,30 @@
                 </div>
             </div>
         </div>
+
+        <details class="profile-setting profile-topics">
+            <summary>My Topics ({{ my_topics | length }})</summary>
+            {% if my_topics %}
+                <ul>
+                    {% for topic in my_topics %}
+                        <li>
+                            <a href="/forum/topics/{{ topic.id }}">{{ topic.title }}</a>
+                            <p class="post-info">
+                                {{ topic.created_at.strftime('%d %b %Y, %H:%M') }}
+                                · {{ topic.reply_count }} {{ 'reply' if topic.reply_count == 1 else 'replies' }}
+                                {% if topic.is_private %}<span class="badge">Private</span>{% endif %}
+                                {% if topic.is_locked %}<span class="badge badge-locked">Locked</span>{% endif %}
+                            </p>
+                        </li>
+                    {% endfor %}
+                </ul>
+            {% else %}
+                <p>You haven't created any topics yet.</p>
+            {% endif %}
+            {% if can_create_topic %}
+                <a href="/forum/topics/create">Create Topic</a>
+            {% endif %}
+        </details>
 
         <section class="profile-settings">
             <h2>Account Settings</h2>

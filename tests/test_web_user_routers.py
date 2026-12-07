@@ -5,6 +5,7 @@ from fastapi import FastAPI, HTTPException, UploadFile
 
 with patch.dict('os.environ', {'JWT_SECRET': 'test-secret'}):
     from routers.web import web_user_routers
+from data.models.topics import TopicListItem
 from data.models.user import User, UserProfile
 
 
@@ -545,6 +546,10 @@ class WebProfile_Should(unittest.TestCase):
         self.mock_profile = profile_patch.start()
         self.addCleanup(profile_patch.stop)
 
+        topics_patch = patch('routers.web.web_user_routers.get_user_topics', return_value=[])
+        self.mock_topics = topics_patch.start()
+        self.addCleanup(topics_patch.stop)
+
         template_patch = patch('routers.web.web_user_routers.templates.TemplateResponse')
         self.mock_template = template_patch.start()
         self.addCleanup(template_patch.stop)
@@ -556,6 +561,19 @@ class WebProfile_Should(unittest.TestCase):
 
         self.assertEqual('/login', response.headers['location'])
         self.mock_profile.assert_not_called()
+        self.mock_topics.assert_not_called()
+
+    def test_loadsTopicsForAuthenticatedUser(self):
+        self.request.query_params = {'user_id': '7'}
+        self.mock_topics.return_value = [TopicListItem.from_query_results(
+            8, 'test_user', 'My private topic', '2026-11-22 12:00:00', False, True, 0)]
+
+        web_user_routers.user_profile(self.request)
+
+        self.mock_topics.assert_called_once_with(self.user.user_id)
+        context = self.mock_template.call_args.kwargs['context']
+        self.assertEqual(self.mock_topics.return_value, context['my_topics'])
+        self.assertTrue(context['can_create_topic'])
 
     def test_showsSuccessMessage_onceOnProfile(self):
         self.request.session['success_message'] = 'Profile updated successfully'
@@ -830,6 +848,55 @@ class WebRemoveAvatar_Should(unittest.TestCase):
                 self.assertNotIn('success_message', request.session)
 
 
+class ProfileTopicsTemplate_Should(unittest.TestCase):
+
+    def test_showsRoleBadgeBesideName_forPrivilegedUsers(self):
+        template = web_user_routers.templates.get_template('profile.html')
+
+        for role, badge in (('owner', 'Owner'), ('admin', 'Admin'), ('moderator', 'Moderator'), ('user', None)):
+            with self.subTest(role=role):
+                profile = UserProfile.from_query_result(4, 'test_user', role, False, 'Test', 'User', 'test@example.com', True)
+                html = template.render(request=make_request(), current_user=profile, profile=profile)
+                heading = html.split('<h1>', 1)[1].split('</h1>', 1)[0]
+
+                self.assertIn('Test User', heading)
+                if badge:
+                    self.assertRegex(heading, rf'<span class="badge profile-role[^"]*">{badge}</span>')
+                else:
+                    self.assertNotIn('profile-role', heading)
+
+    def test_showsTopicLinksAndDetails_inCollapsedSection(self):
+        template = web_user_routers.templates.get_template('profile.html')
+        profile = UserProfile.from_query_result(4, 'test_user', 'user', False, 'Test', 'User', 'test@example.com', True)
+        topics = [TopicListItem.from_query_results(8, 'test_user', 'New private topic', '2026-11-22 12:00:00', True, True, 1),
+                  TopicListItem.from_query_results(4, 'test_user', 'Older topic', '2026-11-21 12:00:00', False, False, 0)]
+
+        html = template.render(request=make_request(), current_user=profile, profile=profile,
+                               my_topics=topics, can_create_topic=True)
+
+        self.assertIn('<details class="profile-setting profile-topics">', html)
+        self.assertIn('<summary>My Topics (2)</summary>', html)
+        self.assertLess(html.index('href="/forum/topics/8">New private topic'), html.index('href="/forum/topics/4">Older topic'))
+        self.assertLess(html.index('My Topics (2)'), html.index('Account Settings'))
+        self.assertIn('22 Nov 2026, 12:00', html)
+        self.assertIn('1 reply', html)
+        self.assertIn('0 replies', html)
+        self.assertIn('>Private</span>', html)
+        self.assertIn('>Locked</span>', html)
+        self.assertIn('href="/forum/topics/create">Create Topic', html)
+
+    def test_showsEmptyState_withoutCreateLink_whenCreationIsUnavailable(self):
+        template = web_user_routers.templates.get_template('profile.html')
+        profile = UserProfile.from_query_result(4, 'test_user', 'user', True, 'Test', 'User', 'test@example.com', True)
+
+        html = template.render(request=make_request(), current_user=profile, profile=profile,
+                               my_topics=[], can_create_topic=False)
+
+        self.assertIn('<summary>My Topics (0)</summary>', html)
+        self.assertIn("You haven't created any topics yet.", html)
+        self.assertNotIn('href="/forum/topics/create"', html)
+
+
 class ProfileAvatarTemplate_Should(unittest.TestCase):
 
     def test_showsUploadFormAndError_once_whenThereIsNoAvatar(self):
@@ -856,7 +923,7 @@ class ProfileAvatarTemplate_Should(unittest.TestCase):
         html = template.render(request=make_request(), current_user=profile, profile=profile, csrf_token='test-csrf')
 
         self.assertIn(f'src="{avatar_url}"', html)
-        self.assertIn('<h1>Test User</h1>', html)
+        self.assertRegex(html, r'<h1>\s*Test User\s*</h1>')
         self.assertIn('href="/profile/edit">Edit Profile', html)
         self.assertIn('href="#profile-photo">Change Photo', html)
         self.assertNotRegex(html, r'<details[^>]+\sopen>')

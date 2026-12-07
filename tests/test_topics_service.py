@@ -424,6 +424,23 @@ class GetAllTopics_Should(unittest.TestCase):
         self.assertEqual((10, 0), params)
 
 
+@patch('services.topics_service.read_query')
+class GetUserTopics_Should(unittest.TestCase):
+
+    def test_returnsAuthorsTopics_newestFirst(self, mock_read):
+        rows = [(8, 'test_user', 'A private and locked topic', '2026-11-22 12:00:00', True, True, 2),
+                (4, 'test_user', VALID_TITLE, '2026-11-21 12:00:00', False, False, 0)]
+        mock_read.return_value = rows
+
+        self.assertEqual([TopicListItem.from_query_results(*row) for row in rows], topics_service.get_user_topics(4))
+        sql, params = mock_read.call_args.args
+        self.assertEqual((4,), params)
+        self.assertIn('WHERE t.author_id = ?', sql)
+        self.assertIn('ORDER BY t.created_at DESC, t.topic_id DESC', sql)
+        self.assertIn('WHERE r.topic_id = t.topic_id', sql)
+        self.assertNotIn('t.is_private = FALSE', sql)
+
+
 @patch('services.topics_service.get_topic_by_id')
 @patch('services.topics_service.update_query')
 @patch('services.topics_service._get_topic_model')

@@ -79,6 +79,28 @@ class HomeRouters_Should(unittest.TestCase):
 
         self.assertIn('id="online-users">3</p>', html)
 
+    def test_homeTemplateShowsRoleBelowGreeting_forPrivilegedUsers(self):
+        template = web_home_routers.templates.get_template('index.html')
+        cases = (
+            ('owner', 'You are an Owner.'),
+            ('admin', 'You are an Administrator.'),
+            ('moderator', 'You are a Moderator.'),
+            ('user', None),
+        )
+
+        for role, message in cases:
+            with self.subTest(role=role):
+                user = User(user_id=4, username='test_user', role_name=role, is_blocked=False)
+                html = template.render(stats={}, current_user=user, url_for=lambda name, path: '/static' + path)
+
+                greeting = 'Hello <a href="/profile">test_user</a>'
+                self.assertIn(greeting, html)
+                if message:
+                    self.assertEqual(1, html.count('class="page-description home-role"'))
+                    self.assertLess(html.index(greeting), html.index(message))
+                else:
+                    self.assertNotIn('home-role', html)
+
 
 class OnlineUsers_Should(unittest.TestCase):
 

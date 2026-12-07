@@ -8,10 +8,12 @@ from pydantic import ValidationError
 from services.auth_service import create_token, EXPIRE_MINUTES, get_session_from_token
 from common.auth import get_web_current_user
 from common.csrf import csrf_context, verify_csrf
+from common.permissions import can_create_topic
 from services.avatar_service import save_avatar, delete_avatar
 from services.users_service import check_admin_avatar_access, change_password, EMAIL_VERIFICATION_EXPIRE_MINUTES
 from services.email_service import get_pending_registration, get_check_email_registration
 from services.sessions_service import delete_session, get_online_user_ids
+from services.topics_service import get_user_topics
 from os import environ
 
 COOKIE_SECURE = environ.get('COOKIE_SECURE', 'False').lower() == 'true'
@@ -224,12 +226,14 @@ def user_profile(request: Request):
         return RedirectResponse(url='/login', status_code=303)
 
     profile = get_user_profile(current_user)
+    my_topics = get_user_topics(current_user.user_id)
 
     message = request.session.pop('success_message', None)
     error = request.session.pop('delete_error_message', None)
 
     return templates.TemplateResponse(request=request, name='profile.html',
-                                      context={'error': error, 'message': message, 'current_user': current_user, 'profile': profile})
+                                      context={'error': error, 'message': message, 'current_user': current_user, 'profile': profile,
+                                               'my_topics': my_topics, 'can_create_topic': can_create_topic(current_user)})
 
 
 @web_user_router.post('/profile/password')
