@@ -1,6 +1,5 @@
 from data.models.topics import TopicResponse, TopicCreate, Topic, TopicUpdate, TopicListItem, TopicMember, TopicReply
 from data.models.user import User
-from data.models.reply import Reply
 from data.database import read_query, insert_query, update_query
 from common import permissions, errors
 from services.users_service import get_user_by_id
@@ -63,7 +62,7 @@ def create_topic(topic: TopicCreate, author: User):
         (?, ?, ?, ?)
     ''', (author.user_id, topic.title, topic.content, topic.is_private))
 
-    return get_topic_by_id(new_topic_id)
+    return get_topic_by_id(new_topic_id, author)
 
 
 #PUT
@@ -84,7 +83,7 @@ def update_topic(topic_id: int, updated_topic: TopicUpdate, user: User):
     WHERE topic_id = ?
     ''', (updated_topic.title, updated_topic.content, topic_id))
 
-    return get_topic_by_id(topic_id)
+    return get_topic_by_id(topic_id, user)
 
 
 #DELETE
@@ -277,6 +276,23 @@ def remove_topic_member(topic_id: int, user: User, member_id: int):
 
 
 
+def get_topic_permissions(topic_id: int, user: User | None) -> dict:
+    no_permissions = {'can_edit_topic': False, 'can_delete_topic': False, 'can_lock_topic': False,
+                      'can_change_privacy': False, 'can_reply': False}
+
+    topic = _get_topic_model(topic_id)
+    if topic is None or user is None:
+        return no_permissions
+
+    member_ids = _get_topic_member_ids(topic_id)
+
+    return {'can_edit_topic': permissions.can_edit_topic(user, topic),
+            'can_delete_topic': permissions.can_delete_topic(user, topic),
+            'can_lock_topic': permissions.can_lock_topic(user),
+            'can_change_privacy': permissions.can_change_privacy(user, topic),
+            'can_reply': permissions.can_reply(user, topic, member_ids)}
+
+
 def get_topics_count() -> int:
     result = read_query("SELECT COUNT(*) FROM topics")
 
@@ -311,20 +327,3 @@ def _fetch_topic_members(topic_id: int) -> list[TopicMember]:
     ''', (topic_id,))
 
     return [TopicMember.from_query_results(*row) for row in members]
-
-
-def get_topic_permissions(topic_id: int, user: User | None) -> dict:
-    no_permissions = {'can_edit_topic': False, 'can_delete_topic': False, 'can_lock_topic': False,
-                      'can_change_privacy': False, 'can_reply': False}
-
-    topic = _get_topic_model(topic_id)
-    if topic is None or user is None:
-        return no_permissions
-
-    member_ids = _get_topic_member_ids(topic_id)
-
-    return {'can_edit_topic': permissions.can_edit_topic(user, topic),
-            'can_delete_topic': permissions.can_delete_topic(user, topic),
-            'can_lock_topic': permissions.can_lock_topic(user),
-            'can_change_privacy': permissions.can_change_privacy(user, topic),
-            'can_reply': permissions.can_reply(user, topic, member_ids)}

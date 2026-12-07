@@ -175,12 +175,13 @@ class CreateTopic_Should(unittest.TestCase):
         params = mock_insert.call_args[0][1]
         self.assertEqual((4, topic.title, topic.content, True), params)
 
-    def test_fetchesTopic_byNewId(self, mock_insert, mock_get):
+    def test_fetchesTopic_byNewId_asTheAuthor(self, mock_insert, mock_get):
         mock_insert.return_value = 42
+        author = make_user()
 
-        topics_service.create_topic(make_topic_create(), make_user())
+        topics_service.create_topic(make_topic_create(), author)
 
-        mock_get.assert_called_once_with(42)
+        mock_get.assert_called_once_with(42, author)
 
     def test_returnsCreatedTopic(self, mock_insert, mock_get):
         mock_insert.return_value = 42
@@ -252,9 +253,11 @@ class UpdateTopic_Should(unittest.TestCase):
         mock_model.return_value = make_topic(topic_id=1, author_id=4)
         mock_get.return_value = 'updated topic'
 
-        result = topics_service.update_topic(1, make_topic_update(), make_user(user_id=4))
+        author = make_user(user_id=4)
 
-        mock_get.assert_called_once_with(1)
+        result = topics_service.update_topic(1, make_topic_update(), author)
+
+        mock_get.assert_called_once_with(1, author)
         self.assertEqual('updated topic', result)
 
 

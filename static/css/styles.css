@@ -814,3 +814,16 @@ footer p:first-child {
 .error-actions {
     justify-content: center;
 }
+
+/* ---------- Topic forms ---------- */
+
+.field-hint {
+    display: block;
+    margin-top: 4px;
+    font-size: 13px;
+    color: #655f69;
+}
+
+.post-form .error {
+    margin-top: 0;
+}

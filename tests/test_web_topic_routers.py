@@ -7,6 +7,7 @@ from data.models.user import User
 from common import errors
 from data.models.topics import TopicResponse
 from datetime import datetime
+from fastapi import HTTPException
 
 
 def make_user(user_id=4, role='user', is_blocked=False):
@@ -104,7 +105,7 @@ class WebTopicPage_Should(unittest.TestCase):
         mock_get.assert_called_once_with(5, None)
         mock_perms.assert_called_once_with(5, None)
         mock_template.assert_called_once_with(request=request, name='topic.html',
-                                              context={'current_user': None, 'topic': topic,
+                                              context={'current_user': None, 'topic': topic, 'message': None,
                                                        'can_edit_topic': True, 'can_reply': False})
 
     def test_passesLoggedInUser_toServices(self, mock_user, mock_get, mock_perms, mock_template):
@@ -136,3 +137,142 @@ class WebTopicPage_Should(unittest.TestCase):
         self.assertEqual(404, web_topic_routers.ERROR_PAGES[errors.TOPIC_NOT_FOUND][0])
         self.assertEqual(401, web_topic_routers.ERROR_PAGES[errors.LOGIN_REQUIRED][0])
         self.assertEqual(403, web_topic_routers.ERROR_PAGES[errors.CANNOT_VIEW_TOPIC][0])
+
+    def test_showsFlashMessage_onlyOnce(self, mock_user, mock_get, mock_perms, mock_template):
+        request = make_request()
+        request.session['message'] = 'Your topic was created.'
+        mock_perms.return_value = {}
+
+        web_topic_routers.topic_page(request, 5)
+
+        self.assertEqual('Your topic was created.', mock_template.call_args.kwargs['context']['message'])
+        self.assertNotIn('message', request.session)
+
+
+def make_topic_response(topic_id=42):
+    return TopicResponse(id=topic_id, author='test_user', title='A valid topic title', content='c' * 32,
+                         created_at=datetime(2026, 12, 7, 17, 0), is_locked=False, is_private=False)
+
+
+@patch('routers.web.web_topic_routers.templates.TemplateResponse')
+@patch('routers.web.web_topic_routers.get_web_current_user')
+class WebCreateTopicPage_Should(unittest.TestCase):
+
+    def test_redirectsGuest_toLogin(self, mock_user, mock_template):
+        mock_user.return_value = None
+
+        response = web_topic_routers.create_topic_page(make_request())
+
+        self.assertEqual(303, response.status_code)
+        self.assertEqual('/login', response.headers['location'])
+        mock_template.assert_not_called()
+
+    def test_rendersEmptyForm_forLoggedInUser(self, mock_user, mock_template):
+        user = make_user()
+        mock_user.return_value = user
+        request = make_request()
+
+        result = web_topic_routers.create_topic_page(request)
+
+        self.assertEqual(mock_template.return_value, result)
+        mock_template.assert_called_once_with(request=request, name='create_topic.html',
+                                              context={'current_user': user, 'title': '', 'content': '',
+                                                       'is_private': False, 'error': None})
+
+
+VALID_TITLE = 'A valid topic title'
+VALID_CONTENT = 'A valid topic content that is at least 32 chars'
+
+
+@patch('routers.web.web_topic_routers.templates.TemplateResponse')
+@patch('routers.web.web_topic_routers.create_topic')
+@patch('routers.web.web_topic_routers.get_web_current_user')
+class WebCreateTopicSubmit_Should(unittest.TestCase):
+
+    def test_rejectsInvalidCsrfToken(self, mock_user, mock_create, mock_template):
+        with self.assertRaises(HTTPException) as context:
+            web_topic_routers.create_topic_submit(make_request(), VALID_TITLE, VALID_CONTENT, False, 'wrong-token')
+
+        self.assertEqual(403, context.exception.status_code)
+        mock_create.assert_not_called()
+
+    def test_redirectsGuest_toLogin(self, mock_user, mock_create, mock_template):
+        mock_user.return_value = None
+
+        response = web_topic_routers.create_topic_submit(make_request(), VALID_TITLE, VALID_CONTENT, False, 'test-csrf')
+
+        self.assertEqual(303, response.status_code)
+        self.assertEqual('/login', response.headers['location'])
+        mock_create.assert_not_called()
+
+    def test_reshowsForm_withFriendlyError_whenTitleIsTooShort(self, mock_user, mock_create, mock_template):
+        user = make_user()
+        mock_user.return_value = user
+        request = make_request()
+
+        web_topic_routers.create_topic_submit(request, 'Too short', VALID_CONTENT, True, 'test-csrf')
+
+        mock_create.assert_not_called()
+        mock_template.assert_called_once_with(request=request, name='create_topic.html',
+                                              context={'current_user': user, 'title': 'Too short',
+                                                       'content': VALID_CONTENT, 'is_private': True,
+                                                       'error': web_topic_routers.FIELD_RULES['title']},
+                                              status_code=422)
+
+    def test_listsEveryInvalidField(self, mock_user, mock_create, mock_template):
+        mock_user.return_value = make_user()
+
+        web_topic_routers.create_topic_submit(make_request(), '', '', False, 'test-csrf')
+
+        error = mock_template.call_args.kwargs['context']['error']
+        self.assertIn(web_topic_routers.FIELD_RULES['title'], error)
+        self.assertIn(web_topic_routers.FIELD_RULES['content'], error)
+
+    def test_rejectsTitleOfOnlySpaces(self, mock_user, mock_create, mock_template):
+        mock_user.return_value = make_user()
+
+        web_topic_routers.create_topic_submit(make_request(), ' ' * 20, VALID_CONTENT, False, 'test-csrf')
+
+        mock_create.assert_not_called()
+        self.assertEqual(422, mock_template.call_args.kwargs['status_code'])
+
+    def test_reshowsForm_whenServiceRefuses(self, mock_user, mock_create, mock_template):
+        mock_user.return_value = make_user()
+        mock_create.return_value = errors.USER_IS_BLOCKED
+
+        web_topic_routers.create_topic_submit(make_request(), VALID_TITLE, VALID_CONTENT, False, 'test-csrf')
+
+        kwargs = mock_template.call_args.kwargs
+        self.assertEqual(errors.USER_IS_BLOCKED, kwargs['context']['error'])
+        self.assertEqual(403, kwargs['status_code'])
+
+    def test_createsTopic_andRedirectsToIt(self, mock_user, mock_create, mock_template):
+        user = make_user()
+        mock_user.return_value = user
+        mock_create.return_value = make_topic_response(topic_id=42)
+        request = make_request()
+
+        response = web_topic_routers.create_topic_submit(request, VALID_TITLE, VALID_CONTENT, True, 'test-csrf')
+
+        created = mock_create.call_args.args[0]
+        self.assertEqual((VALID_TITLE, VALID_CONTENT, True), (created.title, created.content, created.is_private))
+        self.assertEqual(user, mock_create.call_args.args[1])
+        self.assertEqual(303, response.status_code)
+        self.assertEqual('/forum/topics/42', response.headers['location'])
+        self.assertEqual('Your topic was created.', request.session['message'])
+        mock_template.assert_not_called()
+
+
+class DescribeValidationError_Should(unittest.TestCase):
+
+    def test_usesGenericMessage_forUnknownField(self):
+        error = Mock()
+        error.errors.return_value = [{'loc': ('something_else',)}]
+
+        self.assertEqual('Please check the form and try again.', web_topic_routers.describe_validation_error(error))
+
+    def test_showsEachFieldMessage_onlyOnce(self):
+        error = Mock()
+        error.errors.return_value = [{'loc': ('title',)}, {'loc': ('title',)}]
+
+        self.assertEqual(web_topic_routers.FIELD_RULES['title'], web_topic_routers.describe_validation_error(error))

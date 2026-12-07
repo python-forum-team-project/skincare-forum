@@ -12,37 +12,37 @@
     {{ load_header(current_user, csrf_token) }}
 
     <main>
+        <p class="breadcrumb"><a href="/forum/topics">&larr; All topics</a></p>
         <h1>Create Topic</h1>
         <p class="page-description">Start a discussion with the skincare community.</p>
 
-        {% if error %}
-            <p class="error">{{ error }}</p>
-        {% endif %}
-
         <div class="grid-form-container post-form">
-            <form action="/topics/create" method="post">
+            {% if error %}
+                <p class="error">{{ error }}</p>
+            {% endif %}
+
+            <form action="/forum/topics/create" method="post">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                 <div class="grid-container-lr">
                     <fieldset>
                         <label for="title">Title</label>
                         <input id="title" name="title" type="text" value="{{ title }}"
-                               minlength="16" maxlength="128" required>
+                               minlength="16" maxlength="128" required
+                               placeholder="e.g. Which retinol is best for beginners?">
+                        <small class="field-hint">16 to 128 characters</small>
                     </fieldset>
                     <fieldset>
                         <label for="content">Content</label>
                         <textarea id="content" name="content" rows="10"
-                                  minlength="32" maxlength="8192" required>{{ content }}</textarea>
+                                  minlength="32" maxlength="8192" required
+                                  placeholder="Describe your question, routine or experience.">{{ content }}</textarea>
+                        <small class="field-hint">32 to 8192 characters</small>
                     </fieldset>
                     <fieldset>
                         <label for="is_private">Visibility</label>
                         <select id="is_private" name="is_private">
-                            {% if is_private %}
-                            <option value="false">Public</option>
-                            <option value="true" selected>Private</option>
-                            {% else %}
-                            <option value="false" selected>Public</option>
-                            <option value="true">Private</option>
-                            {% endif %}
+                            <option value="false" {% if not is_private %}selected{% endif %}>Public: everyone can read it</option>
+                            <option value="true" {% if is_private %}selected{% endif %}>Private: only people you invite</option>
                         </select>
                     </fieldset>
                     <fieldset>
@@ -51,8 +51,6 @@
                 </div>
             </form>
         </div>
-
-        <p class="page-description"><a href="/topics">Back to Topics</a></p>
     </main>
 
     {{ load_footer() }}
