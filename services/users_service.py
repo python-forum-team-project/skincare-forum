@@ -1,10 +1,20 @@
 from data.models.user import User, UserCreate, UserProfile, UserUpdate, Role, LoginData, PasswordUpdate
-from data.database import read_query, insert_query, update_query
+from data.database import read_query, insert_query, update_query, _get_connection
 from services.auth_service import hash_password, verify_password
 from mariadb import Error, IntegrityError
 from services.avatar_service import delete_avatar
 from logging import warning
 from services.sessions_service import delete_user_sessions
+from os import environ
+from secrets import token_urlsafe
+from hashlib import sha256
+from datetime import datetime, timedelta, timezone
+from services.email_service import send_email
+
+
+APP_BASE_URL = environ.get('APP_BASE_URL', 'http://localhost:8000').rstrip('/')
+EMAIL_VERIFICATION_EXPIRE_MINUTES = int(environ.get('EMAIL_VERIFICATION_EXPIRE_MINUTES', '60'))
+
 
 def get_user_by_id(user_id: int) -> User | None:
     data = read_query('''SELECT u.user_id, u.username, r.role_name, u.is_blocked
@@ -32,26 +42,162 @@ def get_user_by_username(username: str) -> User | None:
     return User.from_query_result(*data[0])
 
 
-def register(new_user: UserCreate) -> int | None:
+def delete_expired_registrations() -> int:
+    return update_query('''DELETE FROM pending_registrations WHERE expires_at <= UTC_TIMESTAMP()''')
+
+
+def send_registration_email(first_name: str, email: str, token: str) -> bool:
+    verification_link = f'{APP_BASE_URL}/verify-email?token={token}'
+
+    subject = 'SkinCare Forum - Verify your email'
+
+    body = (
+        f'Hello {first_name},\n\n'
+        f'Thank you for registering at SkinCare Forum.\n\n'
+        f'Please verify your email address using the following link:\n'
+        f'{verification_link}\n\n'
+        f'Your registration expires {EMAIL_VERIFICATION_EXPIRE_MINUTES} minutes after your initial request.\n\n'
+        f'If you did not request this registration, please ignore this email.\n\n'
+        f'Best regards,\n'
+        f'SkinCare Forum Team'
+    )
+
+    return send_email(email, subject, body)
+
+
+def create_pending_registration(new_user: UserCreate) -> tuple[bool, str | None]:
+    delete_expired_registrations()
+
+    existing_user = read_query('''SELECT user_id FROM users WHERE username = ? OR email = ?''',
+                               (new_user.username, str(new_user.email))
+                               )
+
+    if existing_user:
+        return False, 'existing_user'
+
+    pending_registration = read_query('''SELECT registration_id FROM pending_registrations WHERE username = ? OR email = ?''',
+                                      (new_user.username, str(new_user.email))
+                                      )
+
+    if pending_registration:
+        return False, 'pending_registration'
+
     password_hash = hash_password(new_user.password)
 
+    token = token_urlsafe(32)
+    token_hash = sha256(token.encode()).hexdigest()
+
+    expires_at = datetime.now(timezone.utc) + timedelta(minutes=EMAIL_VERIFICATION_EXPIRE_MINUTES)
+    expires_at = expires_at.replace(tzinfo=None, microsecond=0)
+
     try:
-        user_id = insert_query(
-            """
-            INSERT INTO users
-                (first_name, last_name, username, email, password_hash, role_id)
-            VALUES (?, ?, ?, ?, ?,
-                    (SELECT role_id FROM roles WHERE role_name = ?))
-            """,
-            (new_user.first_name, new_user.last_name, new_user.username, str(new_user.email), password_hash, Role.USER)
-        )
+        insert_query(
+            '''INSERT INTO pending_registrations (first_name, last_name, username, email, password_hash, token_hash,
+                                                  created_at, last_sent_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP(), ?)''',
+                     (new_user.first_name, new_user.last_name, new_user.username, str(new_user.email), password_hash, token_hash, expires_at)
+                     )
 
     except IntegrityError as error:
         if error.errno == 1062:
-            return None
+            return False, 'pending_registration'
         raise
 
-    return user_id
+    if not send_registration_email(new_user.first_name, str(new_user.email), token):
+        update_query('''DELETE
+                        FROM pending_registrations
+                        WHERE token_hash = ?''',
+                     (token_hash,)
+                     )
+
+        return False, 'email_failed'
+
+    return True, None
+
+
+
+def register(cursor, first_name: str, last_name: str, username: str, email: str, password_hash: str) -> int:
+    cursor.execute('''INSERT INTO users (first_name, last_name, username, email, password_hash, role_id, is_email_verified) VALUES (?, ?, ?, ?, ?, (SELECT role_id FROM roles WHERE role_name = ?), TRUE)''',
+                   (first_name, last_name, username, email, password_hash, Role.USER)
+                   )
+
+    return cursor.lastrowid
+
+
+def verify_registration(token: str) -> tuple[int | None, str | None]:
+    token_hash = sha256(token.encode()).hexdigest()
+
+    with _get_connection() as conn:
+        cursor = conn.cursor()
+
+        try:
+            cursor.execute('''SELECT registration_id, first_name, last_name, username, email, password_hash FROM pending_registrations WHERE token_hash = ? AND expires_at > UTC_TIMESTAMP() FOR UPDATE''',
+                           (token_hash, )
+                           )
+
+            registration = cursor.fetchone()
+
+            if registration is None:
+                conn.rollback()
+                return None, 'invalid_token'
+
+            registration_id, first_name, last_name, username, email, password_hash = registration
+
+            user_id = register(cursor, first_name, last_name, username, email, password_hash)
+
+            cursor.execute('''DELETE FROM pending_registrations WHERE registration_id = ? AND expires_at > UTC_TIMESTAMP()''',
+                           (registration_id, )
+                           )
+
+            if cursor.rowcount != 1:
+                conn.rollback()
+                return None, 'invalid_token'
+
+            conn.commit()
+
+        except IntegrityError as error:
+            conn.rollback()
+
+            if error.errno == 1062:
+                return None, 'existing_user'
+            raise
+
+        except Exception:
+            conn.rollback()
+            raise
+
+    return user_id, None
+
+
+def resend_verification_email(email: str) -> tuple[bool, str | None]:
+    delete_expired_registrations()
+
+    result = read_query('''SELECT registration_id, first_name, email, token_hash FROM pending_registrations WHERE email = ? AND expires_at > UTC_TIMESTAMP()''',
+                        (email, )
+                        )
+
+    if not result:
+        return False, 'registration_not_found'
+
+    registration_id, first_name, email, old_token_hash = result[0]
+
+    token = token_urlsafe(32)
+    token_hash = sha256(token.encode()).hexdigest()
+
+    updated = update_query('''UPDATE pending_registrations SET token_hash = ?, last_sent_at = UTC_TIMESTAMP() WHERE registration_id = ? AND token_hash = ? AND expires_at > UTC_TIMESTAMP() AND last_sent_at <= UTC_TIMESTAMP() - INTERVAL 60 SECOND''',
+                           (token_hash, registration_id, old_token_hash)
+                           )
+
+    if updated == 0:
+        return False, 'resend_not_available'
+
+    if not send_registration_email(first_name, email, token):
+        update_query('''UPDATE pending_registrations SET token_hash = ? WHERE registration_id = ? AND token_hash = ?''',
+                     (old_token_hash, registration_id, token_hash)
+                     )
+
+        return False, 'email_failed'
+
+    return True, None
 
 
 def login(data: LoginData) -> User | None:
@@ -72,7 +218,7 @@ def login(data: LoginData) -> User | None:
 
 
 def get_user_profile(current_user: User) -> UserProfile | None:
-    profile_data = read_query('''SELECT u.user_id, u.username, r.role_name, u.is_blocked, u.first_name, u.last_name, u.email, u.avatar_url 
+    profile_data = read_query('''SELECT u.user_id, u.username, r.role_name, u.is_blocked, u.first_name, u.last_name, u.email, u.is_email_verified, u.avatar_url 
                             FROM users u JOIN roles r ON u.role_id = r.role_id 
                             WHERE u.user_id = ?;''',
                          (current_user.user_id, )
@@ -102,6 +248,9 @@ def update_user_profile(current_user: User, data: UserUpdate) -> bool | None:
         params.append(data.last_name)
 
     if data.email is not None:
+        updates.append("is_email_verified = IF(BINARY email = BINARY ?, is_email_verified, FALSE)")
+        params.append(str(data.email))
+
         updates.append("email = ?")
         params.append(str(data.email))
 
@@ -204,7 +353,7 @@ def self_delete_user(current_user: User) -> bool:
             continue
 
         try:
-            result = update_query('''UPDATE users SET first_name = 'Deleted', last_name = 'Deleted', username = ?, email = ?, password_hash = ?, is_blocked = TRUE WHERE user_id = ? AND is_blocked = FALSE''',
+            result = update_query('''UPDATE users SET first_name = 'Deleted', last_name = 'Deleted', username = ?, email = ?, is_email_verified = FALSE, password_hash = ?, is_blocked = TRUE WHERE user_id = ? AND is_blocked = FALSE''',
                                   (deleted_username, deleted_email, deleted_password, user_id)
                                   )
 
@@ -309,7 +458,7 @@ def admin_delete_user(current_user: User, user_id: int) -> tuple[bool, str | Non
             continue
 
         try:
-            result = update_query('''UPDATE users SET first_name = 'Deleted', last_name = 'Deleted', email = ?, username = ?,
+            result = update_query('''UPDATE users SET first_name = 'Deleted', last_name = 'Deleted', email = ?, is_email_verified = FALSE, username = ?,
                                          password_hash = ?, is_blocked = TRUE WHERE user_id = ? AND password_hash != ?''',
                                   (deleted_email, deleted_username, deleted_password, user_id, deleted_password)
                                   )
@@ -404,7 +553,7 @@ def admin_search_users(current_user: User, search: str, limit: int, offset: int)
 
     searching_data = f'%{search}%'
 
-    results = read_query("""SELECT u.user_id, u.username, r.role_name, u.is_blocked, u.first_name, u.last_name, u.email, u.avatar_url, (u.password_hash = 'deleted password') AS is_deleted FROM users u
+    results = read_query("""SELECT u.user_id, u.username, r.role_name, u.is_blocked, u.first_name, u.last_name, u.email, u.is_email_verified, u.avatar_url, (u.password_hash = 'deleted password') AS is_deleted FROM users u
                                 JOIN roles r ON u.role_id = r.role_id WHERE u.username LIKE ? OR u.email LIKE ? OR u.first_name LIKE ? OR u.last_name LIKE ?
                                 ORDER BY u.user_id LIMIT ? OFFSET ?""",
                          (searching_data, searching_data, searching_data, searching_data, limit, offset)

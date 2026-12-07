@@ -20,6 +20,7 @@ CREATE TABLE `users` (
   first_name      VARCHAR(32) NOT NULL,
   last_name       VARCHAR(32) NOT NULL,
   email           VARCHAR(254) NOT NULL UNIQUE,
+  is_email_verified BOOLEAN NOT NULL DEFAULT FALSE,
   username        VARCHAR(16) NOT NULL UNIQUE,
   password_hash   VARCHAR(255) NOT NULL,
   role_id         INT NOT NULL,
@@ -99,7 +100,18 @@ CREATE TABLE `topic_members` (
   FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE
 );
 
-
+CREATE TABLE `pending_registrations` (
+    registration_id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    first_name VARCHAR(32) NOT NULL,
+    last_name VARCHAR(32) NOT NULL,
+    email VARCHAR(254) NOT NULL UNIQUE,
+    username VARCHAR(16) NOT NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    token_hash VARCHAR(64) NOT NULL UNIQUE,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    last_sent_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    expires_at DATETIME NOT NULL
+);
 
 
 INSERT INTO `roles` (role_id, role_name)

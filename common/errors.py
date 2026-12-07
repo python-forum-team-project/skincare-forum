@@ -16,7 +16,6 @@ NOT_ADMIN = "Only admins can lock topics"
 ALREADY_LOCKED = "Topic is already locked"
 USER_IS_BLOCKED = "User is blocked"
 TOPIC_IS_LOCKED = "This topic is locked"
-EXISTING_USERNAME_OR_EMAIL = 'Username or email already exists'
 REPLY_NOT_FOUND = "Reply not found"
 LOGIN_REQUIRED = "Login required to view this topic"
 TOPIC_IS_PUBLIC = "This topic is public"
