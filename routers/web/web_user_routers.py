@@ -1,17 +1,20 @@
 from fastapi import APIRouter, Request, Query, HTTPException, UploadFile, File
 from fastapi.templating import Jinja2Templates
 from fastapi.responses import HTMLResponse, RedirectResponse
-from services.users_service import register, login, get_user_profile, self_delete_user, update_user_profile, admin_search_users, admin_set_blocked, admin_set_role, admin_delete_user
-from data.models.user import UserCreate, LoginData, UserUpdate, PasswordUpdate
+from services.users_service import login, get_user_profile, self_delete_user, update_user_profile, admin_search_users, admin_set_blocked, admin_set_role, admin_delete_user, create_pending_registration, verify_registration, resend_verification_email
+from data.models.user import UserCreate, LoginData, UserUpdate, PasswordUpdate, EmailResend
 from fastapi import Form
 from pydantic import ValidationError
-from common.errors import EXISTING_USERNAME_OR_EMAIL
 from services.auth_service import create_token, EXPIRE_MINUTES, get_session_from_token
 from common.auth import get_web_current_user
 from common.csrf import csrf_context, verify_csrf
 from services.avatar_service import save_avatar, delete_avatar
-from services.users_service import check_admin_avatar_access, change_password
+from services.users_service import check_admin_avatar_access, change_password, EMAIL_VERIFICATION_EXPIRE_MINUTES
+from services.email_service import get_pending_registration, get_check_email_registration
 from services.sessions_service import delete_session, get_online_user_ids
+from os import environ
+
+COOKIE_SECURE = environ.get('COOKIE_SECURE', 'False').lower() == 'true'
 
 web_user_router = APIRouter(tags=['Web Users'])
 templates = Jinja2Templates(directory='templates', context_processors=[csrf_context])
@@ -19,8 +22,10 @@ templates = Jinja2Templates(directory='templates', context_processors=[csrf_cont
 
 @web_user_router.get('/register', response_class=HTMLResponse)
 def register_page(request: Request):
+    error = request.session.pop('error_message', None)
+
     return templates.TemplateResponse(request=request, name='register.html',
-                                      context={'error': None, 'current_user' : None})
+                                      context={'error': error, 'current_user': None})
 
 
 @web_user_router.post('/register')
@@ -33,21 +38,120 @@ def register_user(request: Request, first_name: str = Form(...), last_name: str 
        return templates.TemplateResponse(request=request, name='register.html',
                                          context={'error': 'Invalid registration data', 'current_user': None, 'csrf_token': csrf_token}, status_code=422)
 
-    created_user_id = register(new_user)
+    result, error = create_pending_registration(new_user)
 
-    if created_user_id is None:
-       return templates.TemplateResponse(request=request, name='register.html',
-                                         context={'error': EXISTING_USERNAME_OR_EMAIL, 'current_user': None, 'csrf_token': csrf_token}, status_code=409)
+    if not result:
+        if error == 'existing_user':
+            request.session['error_message'] = 'Username or email already exists.'
+
+        elif error == 'pending_registration':
+            request.session['error_message'] = 'Registration is already pending. Please check your email.'
+
+        elif error == 'email_failed':
+            request.session['error_message'] = 'Unable to send verification email. Please try again.'
+
+        else:
+            request.session['error_message'] = 'Registration failed.'
+
+        return RedirectResponse(url='/register', status_code=303)
+
+    registration_email = str(new_user.email)
+    registration = get_pending_registration(registration_email)
+    request.session.pop('pending_registration', None)
+    request.session.pop('check_email_message', None)
+
+    if registration is not None:
+        request.session['pending_registration'] = {'id': registration[0], 'email': registration_email}
+
+    return RedirectResponse(url='/check-email', status_code=303)
+
+
+@web_user_router.get('/check-email', response_class=HTMLResponse)
+def check_email_page(request: Request):
+    registration = get_check_email_registration(request.session)
+
+    if registration is None:
+        return RedirectResponse(url='/register', status_code=303)
+
+    email, _, resend_seconds = registration
+    message = request.session.pop('check_email_message', None)
+
+    return templates.TemplateResponse(request=request, name='check_email.html', headers={'Cache-Control': 'no-store'},
+                                      context={'email': email, 'resend_seconds': resend_seconds, 'message': message,
+                                               'expiry_minutes': EMAIL_VERIFICATION_EXPIRE_MINUTES, 'current_user': None})
+
+
+@web_user_router.post('/check-email/resend')
+def resend_pending_verification(request: Request, csrf_token: str = Form(...)):
+    verify_csrf(request, csrf_token)
+
+    registration = get_check_email_registration(request.session)
+
+    if registration is None:
+        return RedirectResponse(url='/register', status_code=303)
+
+    email, registration_id, _ = registration
+    resend_verification_email(email, expected_registration_id=registration_id)
+    request.session['check_email_message'] = 'If a pending registration exists, a verification email will be sent when available.'
+
+    return RedirectResponse(url='/check-email', status_code=303)
+
+
+@web_user_router.get('/verify-email')
+def verify_email(request: Request, token: str = ''):
+    if len(token) != 43:
+        request.session['error_message'] = 'Invalid or expired verification link.'
+        return RedirectResponse(url='/login', status_code=303)
+
+    user_id, error = verify_registration(token)
+
+    if user_id is None:
+        if error == 'invalid_token':
+            request.session['error_message'] = 'Invalid, expired or already used verification link.'
+
+        elif error == 'existing_user':
+            request.session['error_message'] = 'Username or email already exists.'
+
+        else:
+            request.session['error_message'] = 'Email verification failed.'
+
+        return RedirectResponse(url='/login', status_code=303)
+
+    request.session['success_message'] = 'Your email has been successfully verified. You can now log in.'
+    get_check_email_registration(request.session)
+
+    return RedirectResponse(url='/login', status_code=303)
+
+
+@web_user_router.post('/resend-verification')
+def resend_verification(request: Request, email: str = Form(...), csrf_token: str = Form(...)):
+    verify_csrf(request, csrf_token)
+
+    try:
+        data = EmailResend(email=email)
+
+    except ValidationError:
+        request.session['error_message'] = 'Invalid email address.'
+        return RedirectResponse(url='/login', status_code=303)
+
+    resend_verification_email(str(data.email))
+
+    request.session['success_message'] = 'If a pending registration exists, a verification email will be sent when available.'
 
     return RedirectResponse(url='/login', status_code=303)
 
 
 @web_user_router.get('/login', response_class=HTMLResponse)
 def login_page(request: Request):
-    message = request.session.pop('password_success_message', None)
+    message = request.session.pop('success_message', None)
+    password_message = request.session.pop('password_success_message', None)
+    error = request.session.pop('error_message', None)
+
+    if password_message is not None:
+        message = password_message
 
     return templates.TemplateResponse(request=request, name='login.html',
-                                      context={'error': None, 'current_user': None, 'message': message})
+                                      context={'error': error, 'current_user': None, 'message': message})
 
 
 @web_user_router.post('/login')
@@ -79,7 +183,7 @@ def login_user(request: Request, username: str = Form(...), password: str = Form
                                                    'csrf_token': csrf_token}, status_code=500)
 
     response = RedirectResponse(url='/',status_code=303)
-    response.set_cookie(key='access_token', value=token, httponly=True, secure=False, samesite='lax', max_age=EXPIRE_MINUTES * 60)
+    response.set_cookie(key='access_token', value=token, httponly=True, secure=COOKIE_SECURE, samesite='lax', max_age=EXPIRE_MINUTES * 60)
 
     return response
 

@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link href="{{ url_for('static', path='/css/styles.css') }}" type="text/css" rel="stylesheet">
+    {% from 'macros.html' import load_header, load_footer %}
+    <title>SkinCare® Forum - Check your email</title>
+</head>
+<body>
+    {{ load_header(current_user, csrf_token) }}
+
+    <main>
+        <h1>Check your email</h1>
+        <p class="page-description">We sent a verification email to <strong>{{ email }}</strong>.</p>
+        <p class="page-description">Check your inbox and spam folder. The verification link expires
+            {{ expiry_minutes }} minutes after you first registered.</p>
+
+        {% if message %}
+            <p class="success">{{ message }}</p>
+        {% endif %}
+
+        <div class="grid-form-container">
+            <form action="/check-email/resend" method="post" class="grid-container-lr">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                {% if resend_seconds > 0 %}
+                    <button type="submit" class="verification-resend-button" data-seconds="{{ resend_seconds }}" disabled>
+                        Resend Verification Email ({{ resend_seconds }}s)
+                    </button>
+                {% else %}
+                    <button type="submit" class="verification-resend-button" data-seconds="0">Resend Verification Email</button>
+                {% endif %}
+            </form>
+            <noscript><p class="page-description">Refresh this page to check whether you can resend the email.</p></noscript>
+        </div>
+
+        <p class="page-description"><strong>Wrong email address?</strong>
+            You can register again once this pending registration expires.</p>
+        <p class="page-description"><a href="/login">Back to Login</a></p>
+    </main>
+
+    {{ load_footer() }}
+    <script src="/static/js/verification-countdown.js"></script>
+</body>
+</html>

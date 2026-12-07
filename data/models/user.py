@@ -53,11 +53,12 @@ class UserProfile(User):
     first_name: str = Field(min_length=2, max_length=32)
     last_name: str = Field(min_length=2, max_length=32)
     email: EmailStr
+    is_email_verified: bool = False
     is_deleted: bool = False
     avatar_url: str | None = None
 
     @classmethod
-    def from_query_result(cls, user_id, username, role_name, is_blocked, first_name, last_name, email, avatar_url=None):
+    def from_query_result(cls, user_id, username, role_name, is_blocked, first_name, last_name, email, is_email_verified, avatar_url=None):
         return cls(
             user_id=user_id,
             username=username,
@@ -66,6 +67,7 @@ class UserProfile(User):
             first_name=first_name,
             last_name=last_name,
             email=email,
+            is_email_verified=is_email_verified,
             avatar_url=avatar_url
         )
 
@@ -110,3 +112,11 @@ class BlockUpdate(BaseModel):
 
 class RoleUpdate(BaseModel):
     role_name: Literal['user', 'admin', 'moderator', 'owner']
+
+
+class EmailVerification(BaseModel):
+    token: str = Field(min_length=43, max_length=43)
+
+
+class EmailResend(BaseModel):
+    email: EmailStr

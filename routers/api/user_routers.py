@@ -1,10 +1,9 @@
 from fastapi import APIRouter, HTTPException, Depends, Query, UploadFile, File, Request
 from fastapi.security import HTTPAuthorizationCredentials
-from data.models.user import User, UserProfile, UserUpdate, UserCreate, BlockUpdate, RoleUpdate, LoginData, PasswordUpdate
-from services.users_service import register, login, get_user_profile, update_user_profile, self_delete_user, admin_search_users, admin_set_blocked, admin_set_role, admin_delete_user
+from data.models.user import User, UserProfile, UserUpdate, UserCreate, BlockUpdate, RoleUpdate, LoginData, PasswordUpdate, EmailVerification, EmailResend
+from services.users_service import login, get_user_profile, update_user_profile, self_delete_user, admin_search_users, admin_set_blocked, admin_set_role, admin_delete_user, create_pending_registration, verify_registration, resend_verification_email
 from services.auth_service import create_token, get_session_from_token
 from common.auth import get_current_user, get_current_admin, bearer_scheme, get_viewer
-from common.errors import EXISTING_USERNAME_OR_EMAIL
 from services.avatar_service import save_avatar, delete_avatar
 from services.users_service import check_admin_avatar_access, change_password
 from services.sessions_service import delete_session, get_online_users_count
@@ -13,17 +12,49 @@ from services.sessions_service import delete_session, get_online_users_count
 user_router = APIRouter(prefix='/users', tags=['Users'])
 
 
-@user_router.post('', status_code=201)
+@user_router.post('', status_code=202)
 def register_user(new_user: UserCreate) -> dict:
-    new_user_id = register(new_user)
+    result, error = create_pending_registration(new_user)
 
-    if new_user_id is None:
-        raise HTTPException(
-            status_code=409,
-            detail=EXISTING_USERNAME_OR_EMAIL
-        )
+    if not result:
+        if error == 'email_failed':
+            raise HTTPException(status_code=503, detail='Unable to send verification email')
 
-    return {'user_id' : new_user_id}
+        if error == 'existing_user':
+            raise HTTPException(status_code=409, detail='Username or email already exists')
+
+        if error == 'pending_registration':
+            raise HTTPException(status_code=409, detail='Registration is already pending')
+
+        raise HTTPException(status_code=500, detail='Registration failed')
+
+    return {'message': 'Please check your email to complete your registration'}
+
+
+@user_router.post('/verify-email', status_code=201)
+def verify_email(data: EmailVerification) -> dict:
+    user_id, error = verify_registration(data.token)
+
+    if user_id is None:
+        if error == 'invalid_token':
+            raise HTTPException(status_code=400, detail='Invalid or expired verification token')
+
+        if error == 'existing_user':
+            raise HTTPException(status_code=409, detail='Username or email already exists')
+
+        raise HTTPException(status_code=500, detail='Email verification failed')
+
+    return {
+        'user_id': user_id,
+        'message': 'Email successfully verified. You can now log in.'
+    }
+
+
+@user_router.post('/resend-verification', status_code=202)
+def resend_verification(data: EmailResend) -> dict:
+    resend_verification_email(str(data.email))
+
+    return {'message': 'If a pending registration exists, a verification email will be sent when available'}
 
 
 @user_router.post('/login', status_code=200)

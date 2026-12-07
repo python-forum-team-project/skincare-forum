@@ -13,9 +13,11 @@ from dotenv import load_dotenv
 
 
 load_dotenv()
+
+COOKIE_SECURE = environ.get('COOKIE_SECURE', 'False').lower() == 'true'
 app = FastAPI()
 
-app.add_middleware(SessionMiddleware, secret_key=environ["SESSION_SECRET"], same_site="lax", https_only=False)
+app.add_middleware(SessionMiddleware, secret_key=environ["SESSION_SECRET"], same_site="lax", https_only=COOKIE_SECURE)
 
 app.mount('/static', StaticFiles(directory='static'), name='static')
 

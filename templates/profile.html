@@ -10,75 +10,86 @@
 <body>
     {{ load_header(current_user, csrf_token) }}
 
-    <main>
-        {% if message %}
-        <p class="success">{{ message }}</p>
+    <main class="profile-page">
+        {% set avatar_error = request.session.pop('error_message', None) %}
+        {% set password_error = request.session.pop('password_error_message', None) %}
+        {% set avatar_message = message in ('Avatar updated successfully', 'Avatar deleted successfully') %}
+        {% if message and not avatar_message %}
+            <p class="success">{{ message }}</p>
         {% endif %}
-
-        <h1>My Profile</h1>
 
         <div class="profile-details">
-        {% if profile.avatar_url %}
-            <img class="profile-avatar" src="{{ profile.avatar_url }}" alt="Profile photo">
-        {% endif %}
+            {% if profile.avatar_url %}
+                <img class="profile-avatar" src="{{ profile.avatar_url }}" alt="Profile photo">
+            {% elif profile %}
+                <span class="profile-avatar profile-avatar-fallback" aria-hidden="true">{{ profile.first_name[:1] }}{{ profile.last_name[:1] }}</span>
+            {% endif %}
 
-        <p><strong>First Name:</strong> {{ profile.first_name }}</p>
-        <p><strong>Last Name:</strong> {{ profile.last_name }}</p>
-        <p><strong>Username:</strong> {{ profile.username }}</p>
-        <p><strong>Email:</strong> {{ profile.email }}</p>
-
-        <p class="user-greeting">
-            <a class="button-link" href="/profile/edit">Edit User</a>
+            <div>
+                <h1>{{ profile.first_name }} {{ profile.last_name }}</h1>
+                <p>{{ profile.username }}</p>
+                <p><strong>Email:</strong> {{ profile.email }}
+                    {% if profile.is_email_verified %}
+                        <small class="status-active">Verified</small>
+                    {% else %}
+                        <small class="status-unverified">Unverified</small>
+                    {% endif %}
                 </p>
-
+                <div class="profile-actions">
+                    <a class="button-link" href="/profile/edit">Edit Profile</a>
+                    <a class="button-link profile-secondary" id="change-photo" href="#profile-photo">Change Photo</a>
+                </div>
+            </div>
         </div>
 
-        <section class="profile-avatar-form">
-            <h2>Profile Photo</h2>
-            <p class="page-description">JPEG or PNG, up to 5 MiB.</p>
+        <section class="profile-settings">
+            <h2>Account Settings</h2>
 
-            {% set avatar_error = request.session.pop('error_message', None) %}
-            {% if avatar_error %}
-                <p class="error">{{ avatar_error }}</p>
-            {% endif %}
+            <details class="profile-setting" id="profile-photo" {% if avatar_error or avatar_message %}open{% endif %}>
+                <summary>Profile Photo</summary>
+                <p class="page-description">JPEG or PNG, up to 5 MiB.</p>
 
-            <div class="grid-form-container">
-                <form action="/profile/avatar" method="post" enctype="multipart/form-data">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-
-                    <div class="grid-container-lr">
-                        <fieldset class="photo-picker">
-                            <input type="file" id="avatar" name="file" accept="image/jpeg,image/png" required
-                                   aria-describedby="avatar-filename">
-                            <label for="avatar" class="button-link">Choose Photo</label>
-                            <small id="avatar-filename" class="photo-picker-name" aria-live="polite">No file selected</small>
-                        </fieldset>
-                        <button type="submit">Upload Photo</button>
-                    </div>
-                </form>
-
-                {% if profile.avatar_url %}
-                    <form action="/profile/avatar/delete" method="post" class="grid-container-lr">
-                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                        <button type="submit">Remove Photo</button>
-                    </form>
+                {% if avatar_error %}
+                    <p class="error">{{ avatar_error }}</p>
+                {% elif avatar_message %}
+                    <p class="success">{{ message }}</p>
                 {% endif %}
-            </div>
-        </section>
 
-        <section class="profile-avatar-form">
-            <h2>Change Password</h2>
+                <div class="profile-photo-actions">
+                    <form action="/profile/avatar" method="post" enctype="multipart/form-data">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 
-            {% set password_error = request.session.pop('password_error_message', None) %}
-            {% if password_error %}
-                <p class="error">{{ password_error }}</p>
-            {% endif %}
+                        <div class="grid-container-lr profile-photo-upload">
+                            <fieldset class="photo-picker">
+                                <input type="file" id="avatar" name="file" accept="image/jpeg,image/png" required
+                                       aria-describedby="avatar-filename">
+                                <label for="avatar" class="button-link profile-secondary">Choose Photo</label>
+                                <small id="avatar-filename" class="photo-picker-name" aria-live="polite">No file selected</small>
+                            </fieldset>
+                            <button type="submit">Upload Photo</button>
+                        </div>
+                    </form>
 
-            <div class="grid-form-container">
+                    {% if profile.avatar_url %}
+                        <form action="/profile/avatar/delete" method="post">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                            <button type="submit" class="button-link profile-secondary">Remove Photo</button>
+                        </form>
+                    {% endif %}
+                </div>
+            </details>
+
+            <details class="profile-setting" id="profile-password" {% if password_error %}open{% endif %}>
+                <summary>Change Password</summary>
+
+                {% if password_error %}
+                    <p class="error">{{ password_error }}</p>
+                {% endif %}
+
                 <form action="/profile/password" method="post">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
 
-                    <div class="grid-container-lr">
+                    <div class="grid-container-lr profile-password-fields">
                         <fieldset>
                             <label for="current_password">Current Password</label>
                             <input type="password" id="current_password" name="current_password"
@@ -94,24 +105,25 @@
                             <input type="password" id="confirm_password" name="confirm_password"
                                    autocomplete="new-password" required>
                         </fieldset>
-                        <button type="submit">Change Password</button>
                     </div>
+                    <button type="submit" class="button-link">Change Password</button>
                 </form>
-            </div>
+            </details>
         </section>
 
         <section class="delete-profile">
-        <h2>Delete Profile</h2>
-        <p>Are you sure you want to delete your account?</p>
-        <p>Please confirm your username and password.</p>
-        <div class="grid-form-container">
-        {{ user_form('/profile/delete', 'Delete', error, csrf_token) }}
-        </div>
-
+            <h2>Danger Zone</h2>
+            <details class="profile-setting" id="delete-account" {% if error %}open{% endif %}>
+                <summary>Delete Account</summary>
+                <p>Are you sure you want to delete your account?</p>
+                <p>Please confirm your username and password.</p>
+                {{ user_form('/profile/delete', 'Delete Account', error, csrf_token) }}
+            </details>
         </section>
     </main>
 
     {{ load_footer() }}
     <script src="/static/js/photo-picker.js"></script>
+    <script src="/static/js/profile.js"></script>
 </body>
 </html>

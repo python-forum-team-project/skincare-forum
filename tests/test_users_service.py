@@ -4,20 +4,15 @@ from mariadb import Error, IntegrityError
 
 with patch.dict('os.environ', {'JWT_SECRET': 'test-secret'}):
     from services import users_service
-from data.models.user import User, UserCreate, UserProfile, UserUpdate, LoginData, PasswordUpdate
+from data.models.user import User, UserProfile, UserUpdate, LoginData, PasswordUpdate
 
 
 USER_ROW = (4, 'test_user', 'user', False)
-PROFILE_ROW = (*USER_ROW, 'Test', 'User', 'test@example.com')
+PROFILE_ROW = (*USER_ROW, 'Test', 'User', 'test@example.com', True)
 
 
 def make_user(user_id=4, role='user', is_blocked=False):
     return User(user_id=user_id, username='test_user', role_name=role, is_blocked=is_blocked)
-
-
-def make_user_create():
-    return UserCreate(first_name='Test', last_name='User', email='test@example.com',
-                      username='test_user', password='password123')
 
 
 @patch('services.users_service.read_query')
@@ -70,38 +65,6 @@ class GetUser_Should(unittest.TestCase):
         mock_read.return_value = []
 
         self.assertIsNone(users_service.get_user_profile(make_user()))
-
-
-@patch('services.users_service.insert_query')
-@patch('services.users_service.hash_password')
-class Register_Should(unittest.TestCase):
-
-    def test_returnsNewId_andSavesHashedPassword(self, mock_hash, mock_insert):
-        mock_hash.return_value = 'hashed-password'
-        mock_insert.return_value = 7
-        new_user = make_user_create()
-
-        result = users_service.register(new_user)
-
-        self.assertEqual(7, result)
-        mock_hash.assert_called_once_with('password123')
-        self.assertEqual(('Test', 'User', 'test_user', 'test@example.com', 'hashed-password', 'user'),
-                         mock_insert.call_args[0][1])
-
-    def test_returnsNone_whenUsernameOrEmailAlreadyExists(self, mock_hash, mock_insert):
-        error = IntegrityError('Duplicate entry')
-        error.errno = 1062
-        mock_insert.side_effect = error
-
-        self.assertIsNone(users_service.register(make_user_create()))
-
-    def test_raisesError_whenDatabaseErrorIsNotDuplicate(self, mock_hash, mock_insert):
-        error = IntegrityError('Foreign key error')
-        error.errno = 1452
-        mock_insert.side_effect = error
-
-        with self.assertRaises(IntegrityError):
-            users_service.register(make_user_create())
 
 
 @patch('services.users_service.verify_password')
@@ -193,7 +156,9 @@ class UpdateUserProfile_Should(unittest.TestCase):
         data = UserUpdate(first_name='New', last_name='Name', email='new@example.com')
 
         self.assertTrue(users_service.update_user_profile(make_user(), data))
-        self.assertEqual(('New', 'Name', 'new@example.com', 4), mock_update.call_args[0][1])
+        self.assertEqual(('New', 'Name', 'new@example.com', 'new@example.com', 4), mock_update.call_args[0][1])
+        self.assertIn('is_email_verified = IF(BINARY email = BINARY ?, is_email_verified, FALSE)',
+                      mock_update.call_args[0][0])
 
     def test_returnsFalse_whenEmailAlreadyExists(self, mock_get, mock_update):
         mock_get.return_value = make_user()
@@ -355,6 +320,7 @@ class SelfDeleteUser_Should(unittest.TestCase):
         self.assertEqual(('deleted4', 'deleted4@deleted.com', 'deleted password', 4),
                          mock_update.call_args[0][1])
         self.assertIn('is_blocked = TRUE', mock_update.call_args[0][0])
+        self.assertIn('is_email_verified = FALSE', mock_update.call_args[0][0])
         self.mock_delete_avatar.assert_called_once_with(4)
         self.mock_delete_sessions.assert_called_once_with(4)
 
@@ -600,6 +566,7 @@ class AdminDeleteUser_Should(unittest.TestCase):
         sql = mock_update.call_args[0][0]
         self.assertIn("first_name = 'Deleted', last_name = 'Deleted'", sql)
         self.assertIn('is_blocked = TRUE', sql)
+        self.assertIn('is_email_verified = FALSE', sql)
 
     def test_anonymizesAnotherOwner_whenCurrentUserIsOwner(self, mock_get, mock_read, mock_update):
         mock_get.return_value = make_user(user_id=7, role='owner')
@@ -806,8 +773,8 @@ class AdminSearchUsers_Should(unittest.TestCase):
     def test_returnsActiveBlockedAndDeletedProfiles_whenCurrentUserIsOwner(self, mock_read):
         mock_read.return_value = [
             (*PROFILE_ROW, None, 0),
-            (7, 'blocked', 'admin', True, 'Test', 'Blocked', 'blocked@example.com', None, 0),
-            (8, 'deleted8', 'owner', True, 'Deleted', 'Deleted', 'deleted8@deleted.com', None, 1),
+            (7, 'blocked', 'admin', True, 'Test', 'Blocked', 'blocked@example.com', False, None, 0),
+            (8, 'deleted8', 'owner', True, 'Deleted', 'Deleted', 'deleted8@deleted.com', False, None, 1),
         ]
 
         result = users_service.admin_search_users(make_user(role='owner'), '', 20, 0) or []
@@ -816,6 +783,7 @@ class AdminSearchUsers_Should(unittest.TestCase):
         self.assertEqual([(False, False), (True, False), (True, True)],
                          [(user.is_blocked, user.is_deleted) for user in result])
         self.assertEqual('owner', result[2].role_name)
+        self.assertEqual([True, False, False], [user.is_email_verified for user in result])
         self.assertNotIn('password_hash', result[2].model_dump())
         self.assertIn("(u.password_hash = 'deleted password') AS is_deleted", mock_read.call_args[0][0])
 
