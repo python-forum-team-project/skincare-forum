@@ -63,6 +63,8 @@ class TopicResponse(BaseModel):
 class TopicLock(BaseModel):
     is_locked: bool
 
+class TopicPrivacy(BaseModel):
+    is_private: bool
 
 class TopicListItem(BaseModel):
     id: int
@@ -83,3 +85,19 @@ class TopicListItem(BaseModel):
                    is_private=is_private,
                    reply_count=reply_count
         )
+
+
+class TopicMember(BaseModel):
+    user_id: int
+    username: str
+
+    @classmethod
+    def from_query_results(cls, user_id, username):
+        return cls(
+            user_id=user_id,
+            username=username
+        )
+
+
+class AddMemberRequest(BaseModel):
+    user_id: int

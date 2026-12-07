@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 from services import topics_service
 from common import errors
-from data.models.topics import Topic, TopicCreate, TopicUpdate
+from data.models.topics import Topic, TopicCreate, TopicUpdate, TopicListItem, TopicMember
 from data.models.user import User
 
 
@@ -129,6 +129,24 @@ class GetTopicById_Should(unittest.TestCase):
         self.assertEqual(2, mock_reply.from_query_result.call_count)
         mock_reply.from_query_result.assert_any_call(*REPLY_ROW_1)
         mock_reply.from_query_result.assert_any_call(*REPLY_ROW_2)
+
+    def test_requiresLogin_whenGuestViewsPrivateTopic(self, mock_read, mock_reply, mock_response):
+        private_topic = (1, 4, VALID_TITLE, VALID_CONTENT, True, False)
+        mock_read.side_effect = [[private_topic], []]
+
+        result = topics_service.get_topic_by_id(1, None)
+
+        self.assertEqual(errors.LOGIN_REQUIRED, result)
+        mock_response.from_query_results.assert_not_called()
+
+    def test_deniesPrivateTopic_whenUserIsNotMember(self, mock_read, mock_reply, mock_response):
+        private_topic = (1, 4, VALID_TITLE, VALID_CONTENT, True, False)
+        mock_read.side_effect = [[private_topic], [(5,)]]
+
+        result = topics_service.get_topic_by_id(1, make_user(user_id=7))
+
+        self.assertEqual(errors.CANNOT_VIEW_TOPIC, result)
+        mock_response.from_query_results.assert_not_called()
 
 
 
@@ -329,3 +347,250 @@ class GetTopicModel_Should(unittest.TestCase):
 
         mock_topic.from_query_result.assert_called_once_with(*row)
         self.assertEqual(mock_topic.from_query_result.return_value, result)
+
+
+@patch('services.topics_service.get_topic_by_id')
+@patch('services.topics_service.update_query')
+@patch('services.topics_service._get_topic_model')
+class SetTopicLock_Should(unittest.TestCase):
+
+    def test_returnsNotFound_whenTopicDoesNotExist(self, mock_model, mock_update, mock_get):
+        mock_model.return_value = None
+
+        result = topics_service.set_topic_lock(99, True, make_user(role='admin'))
+
+        self.assertEqual(errors.TOPIC_NOT_FOUND, result)
+        mock_update.assert_not_called()
+
+    def test_returnsCannotLock_whenUserIsNotAdmin(self, mock_model, mock_update, mock_get):
+        mock_model.return_value = make_topic()
+
+        result = topics_service.set_topic_lock(1, True, make_user())
+
+        self.assertEqual(errors.CANNOT_LOCK_TOPIC, result)
+        mock_update.assert_not_called()
+
+    def test_updatesLockAndReturnsTopic_whenUserIsAdmin(self, mock_model, mock_update, mock_get):
+        mock_model.return_value = make_topic()
+        mock_get.return_value = 'locked topic'
+        admin = make_user(role='admin')
+
+        result = topics_service.set_topic_lock(1, True, admin)
+
+        self.assertEqual('locked topic', result)
+        self.assertEqual((True, 1), mock_update.call_args.args[1])
+        mock_get.assert_called_once_with(1, admin)
+
+
+@patch('services.topics_service.read_query')
+class GetAllTopics_Should(unittest.TestCase):
+
+    def test_returnsPublicTopics_whenViewerIsGuest(self, mock_read):
+        row = (1, 'test_user', VALID_TITLE, '2026-11-21 12:00:00', False, False, 2)
+        mock_read.return_value = [row]
+
+        result = topics_service.get_all_topics()
+
+        self.assertEqual([TopicListItem.from_query_results(*row)], result)
+        sql, params = mock_read.call_args.args
+        self.assertIn('WHERE t.is_private = FALSE', sql)
+        self.assertIn('ORDER BY t.created_at DESC, t.topic_id DESC', sql)
+        self.assertEqual((10, 0), params)
+
+    def test_combinesSearchMembershipAndPagination_whenViewerIsUser(self, mock_read):
+        mock_read.return_value = []
+
+        result = topics_service.get_all_topics(search='SPF', sort='replies', page=3, limit=5, user=make_user())
+
+        self.assertEqual([], result)
+        sql, params = mock_read.call_args.args
+        self.assertIn('(t.title LIKE ? OR t.content LIKE ?) AND', sql)
+        self.assertIn('OR t.author_id = ?', sql)
+        self.assertIn('WHERE tm.user_id = ?', sql)
+        self.assertIn('ORDER BY reply_count DESC, t.topic_id DESC', sql)
+        self.assertEqual(('%SPF%', '%SPF%', 4, 4, 5, 10), params)
+
+    def test_omitsPrivacyFilter_whenViewerIsAdmin(self, mock_read):
+        mock_read.return_value = []
+
+        topics_service.get_all_topics(sort='oldest', user=make_user(role='admin'))
+
+        sql, params = mock_read.call_args.args
+        self.assertNotIn('WHERE', sql)
+        self.assertIn('ORDER BY t.created_at ASC, t.topic_id ASC', sql)
+        self.assertEqual((10, 0), params)
+
+
+@patch('services.topics_service.get_topic_by_id')
+@patch('services.topics_service.update_query')
+@patch('services.topics_service._get_topic_model')
+class SetTopicPrivacy_Should(unittest.TestCase):
+
+    def test_returnsNotFound_whenTopicDoesNotExist(self, mock_model, mock_update, mock_get):
+        mock_model.return_value = None
+
+        result = topics_service.set_topic_privacy(99, True, make_user())
+
+        self.assertEqual(errors.TOPIC_NOT_FOUND, result)
+        mock_update.assert_not_called()
+
+    def test_returnsCannotChangePrivacy_whenUserIsNotAuthor(self, mock_model, mock_update, mock_get):
+        mock_model.return_value = make_topic()
+
+        result = topics_service.set_topic_privacy(1, True, make_user(user_id=7))
+
+        self.assertEqual(errors.CANNOT_CHANGE_PRIVACY, result)
+        mock_update.assert_not_called()
+
+    def test_updatesPrivacyAndReturnsTopic_whenUserIsAuthor(self, mock_model, mock_update, mock_get):
+        mock_model.return_value = make_topic()
+        mock_get.return_value = 'private topic'
+        author = make_user()
+
+        result = topics_service.set_topic_privacy(1, True, author)
+
+        self.assertEqual('private topic', result)
+        self.assertEqual((True, 1), mock_update.call_args.args[1])
+        mock_get.assert_called_once_with(1, author)
+
+
+@patch('services.topics_service._fetch_topic_members')
+@patch('services.topics_service._get_topic_member_ids', return_value=[5])
+@patch('services.topics_service._get_topic_model')
+class GetTopicMembers_Should(unittest.TestCase):
+
+    def test_returnsNotFound_whenTopicDoesNotExist(self, mock_model, mock_ids, mock_members):
+        mock_model.return_value = None
+
+        self.assertEqual(errors.TOPIC_NOT_FOUND, topics_service.get_topic_members(99, make_user()))
+        mock_members.assert_not_called()
+
+    def test_returnsTopicIsPublic_whenTopicIsPublic(self, mock_model, mock_ids, mock_members):
+        mock_model.return_value = make_topic()
+
+        self.assertEqual(errors.TOPIC_IS_PUBLIC, topics_service.get_topic_members(1, make_user()))
+        mock_ids.assert_not_called()
+
+    def test_requiresLogin_whenGuestRequestsMembers(self, mock_model, mock_ids, mock_members):
+        mock_model.return_value = make_topic(is_private=True)
+
+        self.assertEqual(errors.LOGIN_REQUIRED, topics_service.get_topic_members(1, None))
+        mock_members.assert_not_called()
+
+    def test_deniesMemberList_whenUserIsNotMember(self, mock_model, mock_ids, mock_members):
+        mock_model.return_value = make_topic(is_private=True)
+
+        self.assertEqual(errors.CANNOT_VIEW_TOPIC, topics_service.get_topic_members(1, make_user(user_id=7)))
+        mock_members.assert_not_called()
+
+    def test_returnsMembers_whenUserIsMember(self, mock_model, mock_ids, mock_members):
+        mock_model.return_value = make_topic(is_private=True)
+        mock_members.return_value = [TopicMember(user_id=5, username='member')]
+
+        result = topics_service.get_topic_members(1, make_user(user_id=5))
+
+        self.assertEqual(mock_members.return_value, result)
+        mock_members.assert_called_once_with(1)
+
+
+@patch('services.topics_service._fetch_topic_members')
+@patch('services.topics_service.insert_query')
+@patch('services.topics_service._get_topic_member_ids', return_value=[5])
+@patch('services.topics_service.get_user_by_id', return_value=make_user(user_id=7))
+@patch('services.topics_service._get_topic_model', return_value=make_topic(is_private=True))
+class AddTopicMember_Should(unittest.TestCase):
+
+    def test_returnsNotFound_whenTopicDoesNotExist(self, mock_model, mock_user, mock_ids, mock_insert, mock_members):
+        mock_model.return_value = None
+
+        self.assertEqual(errors.TOPIC_NOT_FOUND, topics_service.add_topic_member(99, make_user(), 7))
+        mock_insert.assert_not_called()
+
+    def test_returnsTopicIsPublic_whenTopicIsPublic(self, mock_model, mock_user, mock_ids, mock_insert, mock_members):
+        mock_model.return_value = make_topic()
+
+        self.assertEqual(errors.TOPIC_IS_PUBLIC, topics_service.add_topic_member(1, make_user(), 7))
+        mock_insert.assert_not_called()
+
+    def test_deniesAddingMember_whenUserCannotManageMembers(self, mock_model, mock_user, mock_ids, mock_insert, mock_members):
+        result = topics_service.add_topic_member(1, make_user(user_id=5), 7)
+
+        self.assertEqual(errors.CANNOT_MANAGE_MEMBERS, result)
+        mock_user.assert_not_called()
+        mock_insert.assert_not_called()
+
+    def test_returnsUserNotFound_whenNewMemberDoesNotExist(self, mock_model, mock_user, mock_ids, mock_insert, mock_members):
+        mock_user.return_value = None
+
+        self.assertEqual(errors.USER_NOT_FOUND, topics_service.add_topic_member(1, make_user(), 7))
+        mock_user.assert_called_once_with(7)
+        mock_insert.assert_not_called()
+
+    def test_doesNotAddAuthor_asMember(self, mock_model, mock_user, mock_ids, mock_insert, mock_members):
+        mock_user.return_value = make_user()
+
+        self.assertEqual(errors.AUTHOR_IS_ALREADY_A_MEMBER, topics_service.add_topic_member(1, make_user(), 4))
+        mock_insert.assert_not_called()
+
+    def test_doesNotAddMemberTwice(self, mock_model, mock_user, mock_ids, mock_insert, mock_members):
+        mock_user.return_value = make_user(user_id=5)
+
+        self.assertEqual(errors.ALREADY_A_MEMBER, topics_service.add_topic_member(1, make_user(), 5))
+        mock_insert.assert_not_called()
+
+    def test_insertsNewMember_andReturnsUpdatedList(self, mock_model, mock_user, mock_ids, mock_insert, mock_members):
+        mock_members.return_value = [TopicMember(user_id=7, username='member')]
+
+        result = topics_service.add_topic_member(1, make_user(), 7)
+
+        self.assertEqual(mock_members.return_value, result)
+        mock_insert.assert_called_once()
+        self.assertEqual((1, 7), mock_insert.call_args.args[1])
+        mock_members.assert_called_once_with(1)
+
+
+@patch('services.topics_service.update_query')
+@patch('services.topics_service._get_topic_member_ids', return_value=[5])
+@patch('services.topics_service._get_topic_model', return_value=make_topic(is_private=True))
+class RemoveTopicMember_Should(unittest.TestCase):
+
+    def test_returnsNotFound_whenTopicDoesNotExist(self, mock_model, mock_ids, mock_update):
+        mock_model.return_value = None
+
+        self.assertEqual(errors.TOPIC_NOT_FOUND, topics_service.remove_topic_member(99, make_user(), 5))
+        mock_update.assert_not_called()
+
+    def test_deniesRemovingAnotherMember_whenUserCannotManageMembers(self, mock_model, mock_ids, mock_update):
+        result = topics_service.remove_topic_member(1, make_user(user_id=7), 5)
+
+        self.assertEqual(errors.CANNOT_MANAGE_MEMBERS, result)
+        mock_ids.assert_not_called()
+        mock_update.assert_not_called()
+
+    def test_returnsNotAMember_whenUserIsNotOnMemberList(self, mock_model, mock_ids, mock_update):
+        self.assertEqual(errors.NOT_A_MEMBER, topics_service.remove_topic_member(1, make_user(), 7))
+        mock_update.assert_not_called()
+
+    def test_removesMember_whenMemberLeavesTopic(self, mock_model, mock_ids, mock_update):
+        result = topics_service.remove_topic_member(1, make_user(user_id=5), 5)
+
+        self.assertIsNone(result)
+        mock_update.assert_called_once()
+        self.assertEqual((1, 5), mock_update.call_args.args[1])
+
+
+@patch('services.topics_service.read_query')
+class FetchTopicMembers_Should(unittest.TestCase):
+
+    def test_returnsTopicMembers_fromQueryRows(self, mock_read):
+        mock_read.return_value = [(5, 'anna'), (7, 'maria')]
+
+        result = topics_service._fetch_topic_members(1)
+
+        self.assertEqual([TopicMember(user_id=5, username='anna'), TopicMember(user_id=7, username='maria')], result)
+        self.assertEqual((1,), mock_read.call_args.args[1])
+
+    def test_returnsEmptyList_whenTopicHasNoMembers(self, mock_read):
+        mock_read.return_value = []
+
+        self.assertEqual([], topics_service._fetch_topic_members(1))

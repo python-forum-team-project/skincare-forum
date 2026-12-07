@@ -1,10 +1,10 @@
 import unittest
 from unittest.mock import patch
-from mariadb import IntegrityError
+from mariadb import Error, IntegrityError
 
 with patch.dict('os.environ', {'JWT_SECRET': 'test-secret'}):
     from services import users_service
-from data.models.user import User, UserCreate, UserProfile, UserUpdate, LoginData
+from data.models.user import User, UserCreate, UserProfile, UserUpdate, LoginData, PasswordUpdate
 
 
 USER_ROW = (4, 'test_user', 'user', False)
@@ -50,12 +50,21 @@ class GetUser_Should(unittest.TestCase):
         self.assertIsNone(users_service.get_user_by_username('unknown'))
 
     def test_returnsProfile_whenUserExists(self, mock_read):
-        mock_read.return_value = [PROFILE_ROW]
+        mock_read.return_value = [(*PROFILE_ROW, None)]
 
         result = users_service.get_user_profile(make_user())
 
         self.assertEqual(UserProfile.from_query_result(*PROFILE_ROW), result)
         self.assertEqual((4,), mock_read.call_args[0][1])
+
+    def test_returnsProfileWithAvatarUrl_whenUserHasAvatar(self, mock_read):
+        avatar_url = 'https://res.cloudinary.com/test/image/upload/avatar-4.jpg'
+        mock_read.return_value = [(*PROFILE_ROW, avatar_url)]
+
+        result = users_service.get_user_profile(make_user())
+
+        self.assertEqual(UserProfile.from_query_result(*PROFILE_ROW, avatar_url), result)
+        self.assertIn('u.avatar_url', mock_read.call_args.args[0])
 
     def test_returnsNone_whenProfileDoesNotExist(self, mock_read):
         mock_read.return_value = []
@@ -204,6 +213,108 @@ class UpdateUserProfile_Should(unittest.TestCase):
             users_service.update_user_profile(make_user(), UserUpdate(first_name='New'))
 
 
+@patch('services.users_service.delete_user_sessions', return_value=True)
+@patch('services.users_service.update_query', return_value=1)
+@patch('services.users_service.hash_password', return_value='new-hash')
+@patch('services.users_service.verify_password', return_value=True)
+@patch('services.users_service.read_query', return_value=[('old-hash',)])
+class ChangePassword_Should(unittest.TestCase):
+
+    def setUp(self):
+        self.user = make_user()
+        self.data = PasswordUpdate(current_password='old-password', new_password='new-password',
+                                   confirm_password='new-password')
+
+    def test_savesOnlyNewHash_andExpiresSession(self, mock_read, mock_verify, mock_hash, mock_update, mock_delete):
+        self.assertEqual((True, None), users_service.change_password(self.user, self.data))
+
+        mock_verify.assert_called_once_with('old-password', 'old-hash')
+        mock_hash.assert_called_once_with('new-password')
+        sql, params = mock_update.call_args.args
+        self.assertEqual(('new-hash', 4, 'deleted password', 'old-hash'), params)
+        self.assertIn('SET u.password_hash = ?, s.expires_at = UTC_TIMESTAMP()', sql)
+        self.assertIn('u.is_blocked = FALSE AND u.password_hash != ? AND BINARY u.password_hash = ?', sql)
+        mock_delete.assert_called_once_with(4, expired_only=True)
+
+    def test_returnsIncorrectPassword_withoutChangingSession(self, mock_read, mock_verify, mock_hash, mock_update, mock_delete):
+        mock_verify.return_value = False
+
+        self.assertEqual((False, 'incorrect_password'), users_service.change_password(self.user, self.data))
+        mock_hash.assert_not_called()
+        mock_update.assert_not_called()
+        mock_delete.assert_not_called()
+
+    def test_returnsPasswordMismatch_whenConfirmationDiffers(self, mock_read, mock_verify, mock_hash, mock_update, mock_delete):
+        self.data.confirm_password = 'other-password'
+
+        self.assertEqual((False, 'password_mismatch'), users_service.change_password(self.user, self.data))
+        mock_hash.assert_not_called()
+        mock_update.assert_not_called()
+        mock_delete.assert_not_called()
+
+    def test_returnsSamePassword_whenNewPasswordEqualsCurrent(self, mock_read, mock_verify, mock_hash, mock_update, mock_delete):
+        self.data.new_password = 'old-password'
+        self.data.confirm_password = 'old-password'
+
+        self.assertEqual((False, 'same_password'), users_service.change_password(self.user, self.data))
+        mock_hash.assert_not_called()
+        mock_update.assert_not_called()
+        mock_delete.assert_not_called()
+
+    def test_rejectsUnavailableAccount_beforeVerifyingPassword(self, mock_read, mock_verify, mock_hash, mock_update, mock_delete):
+        mock_read.return_value = []
+
+        self.assertEqual((False, 'unavailable_user'), users_service.change_password(self.user, self.data))
+        sql, params = mock_read.call_args.args
+        self.assertEqual((4, 'deleted password'), params)
+        self.assertIn('is_blocked = FALSE AND password_hash != ?', sql)
+        mock_verify.assert_not_called()
+        mock_update.assert_not_called()
+        mock_delete.assert_not_called()
+
+    def test_preservesSession_whenConcurrentChangePreventsUpdate(self, mock_read, mock_verify, mock_hash, mock_update, mock_delete):
+        mock_update.return_value = 0
+
+        self.assertEqual((False, 'password_not_changed'), users_service.change_password(self.user, self.data))
+        mock_delete.assert_not_called()
+
+    def test_preservesSession_whenUpdateRaisesError(self, mock_read, mock_verify, mock_hash, mock_update, mock_delete):
+        mock_update.side_effect = Error('Database unavailable')
+
+        with self.assertRaises(Error):
+            users_service.change_password(self.user, self.data)
+
+        mock_delete.assert_not_called()
+
+    def test_returnsSuccess_whenExpiredSessionCleanupFails(self, mock_read, mock_verify, mock_hash, mock_update, mock_delete):
+        mock_delete.side_effect = Error('Database unavailable')
+
+        with self.assertLogs(level='WARNING') as logs:
+            self.assertEqual((True, None), users_service.change_password(self.user, self.data))
+
+        self.assertIn('Could not clean up expired sessions for user 4', logs.output[0])
+
+
+class LoginAfterPasswordChange_Should(unittest.TestCase):
+
+    @patch('services.users_service.delete_user_sessions', return_value=True)
+    @patch('services.users_service.update_query', return_value=1)
+    @patch('services.users_service.read_query')
+    def test_acceptsNewPassword_andRejectsOldPassword(self, mock_read, mock_update, mock_delete):
+        old_hash = users_service.hash_password('old-password')
+        mock_read.return_value = [(old_hash,)]
+        data = PasswordUpdate(current_password='old-password', new_password='new-password',
+                              confirm_password='new-password')
+
+        self.assertEqual((True, None), users_service.change_password(make_user(), data))
+        new_hash = mock_update.call_args.args[1][0]
+        self.assertNotEqual('new-password', new_hash)
+        mock_read.return_value = [(*USER_ROW, new_hash)]
+
+        self.assertIsNone(users_service.login(LoginData(username='test_user', password='old-password')))
+        self.assertEqual(make_user(), users_service.login(LoginData(username='test_user', password='new-password')))
+
+
 @patch('services.users_service.read_query')
 class IsDeletedUser_Should(unittest.TestCase):
 
@@ -228,6 +339,14 @@ class IsDeletedUser_Should(unittest.TestCase):
 @patch('services.users_service.read_query', return_value=[])
 class SelfDeleteUser_Should(unittest.TestCase):
 
+    def setUp(self):
+        avatar_patch = patch('services.users_service.delete_avatar', return_value=(True, None))
+        self.mock_delete_avatar = avatar_patch.start()
+        self.addCleanup(avatar_patch.stop)
+        sessions_patch = patch('services.users_service.delete_user_sessions', return_value=True)
+        self.mock_delete_sessions = sessions_patch.start()
+        self.addCleanup(sessions_patch.stop)
+
     def test_anonymizesCurrentUser_whenAccountIsActive(self, mock_read, mock_update):
         mock_update.return_value = 1
 
@@ -236,11 +355,25 @@ class SelfDeleteUser_Should(unittest.TestCase):
         self.assertEqual(('deleted4', 'deleted4@deleted.com', 'deleted password', 4),
                          mock_update.call_args[0][1])
         self.assertIn('is_blocked = TRUE', mock_update.call_args[0][0])
+        self.mock_delete_avatar.assert_called_once_with(4)
+        self.mock_delete_sessions.assert_called_once_with(4)
 
     def test_returnsFalse_whenNoAccountIsChanged(self, mock_read, mock_update):
         mock_update.return_value = 0
 
         self.assertFalse(users_service.self_delete_user(make_user()))
+        self.mock_delete_avatar.assert_not_called()
+        self.mock_delete_sessions.assert_not_called()
+
+    def test_keepsAccountDeleted_whenAvatarCleanupFails(self, mock_read, mock_update):
+        mock_update.return_value = 1
+        self.mock_delete_avatar.return_value = (False, 'delete_failed')
+
+        with self.assertLogs(level='WARNING') as logs:
+            self.assertTrue(users_service.self_delete_user(make_user()))
+
+        self.mock_delete_avatar.assert_called_once_with(4)
+        self.assertIn('Failed to delete avatar for user 4: delete_failed', logs.output[0])
 
     def test_doesNotDeleteLastActiveOwner_whenOtherOwnersAreBlockedOrDeleted(self, mock_read, mock_update):
         mock_read.return_value = [(1,)]
@@ -252,6 +385,8 @@ class SelfDeleteUser_Should(unittest.TestCase):
         self.assertIn('r.role_name = ?', sql)
         self.assertIn('u.is_blocked = FALSE', sql)
         mock_update.assert_not_called()
+        self.mock_delete_avatar.assert_not_called()
+        self.mock_delete_sessions.assert_not_called()
 
     def test_deletesOwner_whenAnotherOwnerIsActive(self, mock_read, mock_update):
         mock_read.side_effect = [[(2,)], []]
@@ -271,6 +406,9 @@ class AdminSetBlocked_Should(unittest.TestCase):
         read_patch = patch('services.users_service.read_query', return_value=[('hashed-password',)])
         read_patch.start()
         self.addCleanup(read_patch.stop)
+        sessions_patch = patch('services.users_service.delete_user_sessions', return_value=True)
+        self.mock_delete_sessions = sessions_patch.start()
+        self.addCleanup(sessions_patch.stop)
 
     def test_returnsNotAdmin_whenUserIsNotAdmin(self, mock_get, mock_update):
         self.assertEqual((False, 'not_admin'), users_service.admin_set_blocked(make_user(), 7, True))
@@ -294,6 +432,7 @@ class AdminSetBlocked_Should(unittest.TestCase):
 
         self.assertEqual((True, None), users_service.admin_set_blocked(make_user(role='admin'), 7, True))
         self.assertEqual((True, 7, 'deleted password'), mock_update.call_args[0][1])
+        self.mock_delete_sessions.assert_called_once_with(7)
 
     def test_unblocksUser_whenUserIsBlocked(self, mock_get, mock_update):
         mock_get.return_value = make_user(user_id=7, is_blocked=True)
@@ -301,18 +440,21 @@ class AdminSetBlocked_Should(unittest.TestCase):
 
         self.assertEqual((True, None), users_service.admin_set_blocked(make_user(role='admin'), 7, False))
         self.assertEqual((False, 7, 'deleted password'), mock_update.call_args[0][1])
+        self.mock_delete_sessions.assert_not_called()
 
     def test_doesNotUpdate_whenStatusIsAlreadyTheSame(self, mock_get, mock_update):
         mock_get.return_value = make_user(user_id=7, is_blocked=True)
 
         self.assertEqual((True, None), users_service.admin_set_blocked(make_user(role='admin'), 7, True))
         mock_update.assert_not_called()
+        self.mock_delete_sessions.assert_called_once_with(7)
 
     def test_returnsNotFound_whenUpdateChangesNoRows(self, mock_get, mock_update):
         mock_get.return_value = make_user(user_id=7)
         mock_update.return_value = 0
 
         self.assertEqual((False, 'not_found'), users_service.admin_set_blocked(make_user(role='admin'), 7, True))
+        self.mock_delete_sessions.assert_not_called()
 
     def test_returnsInvalidChange_whenAdminBlocksAdminOrOwner(self, mock_get, mock_update):
         admin = make_user(role='admin')
@@ -383,6 +525,14 @@ class AdminSetBlocked_Should(unittest.TestCase):
 @patch('services.users_service.get_user_by_id')
 class AdminDeleteUser_Should(unittest.TestCase):
 
+    def setUp(self):
+        avatar_patch = patch('services.users_service.delete_avatar', return_value=(True, None))
+        self.mock_delete_avatar = avatar_patch.start()
+        self.addCleanup(avatar_patch.stop)
+        sessions_patch = patch('services.users_service.delete_user_sessions', return_value=True)
+        self.mock_delete_sessions = sessions_patch.start()
+        self.addCleanup(sessions_patch.stop)
+
     def test_returnsNotAdmin_whenUserIsModerator(self, mock_get, mock_read, mock_update):
         moderator = make_user(role='moderator')
 
@@ -424,6 +574,20 @@ class AdminDeleteUser_Should(unittest.TestCase):
         self.assertEqual((True, None), users_service.admin_delete_user(make_user(role='admin'), 7))
         self.assertEqual(('deleted7@deleted.com', 'deleted7', 'deleted password', 7, 'deleted password'),
                          mock_update.call_args[0][1])
+        self.mock_delete_avatar.assert_called_once_with(7)
+        self.mock_delete_sessions.assert_called_once_with(7)
+
+    def test_keepsAdminDeletionSuccessful_whenAvatarCleanupFails(self, mock_get, mock_read, mock_update):
+        mock_get.return_value = make_user(user_id=7)
+        mock_read.side_effect = [[('hashed-password',)], []]
+        mock_update.return_value = 1
+        self.mock_delete_avatar.return_value = (False, 'delete_failed')
+
+        with self.assertLogs(level='WARNING') as logs:
+            self.assertEqual((True, None), users_service.admin_delete_user(make_user(role='admin'), 7))
+
+        self.mock_delete_avatar.assert_called_once_with(7)
+        self.assertIn('Failed to delete avatar for user 7: delete_failed', logs.output[0])
 
     def test_anonymizesAdmin_whenCurrentUserIsOwner(self, mock_get, mock_read, mock_update):
         mock_get.return_value = make_user(user_id=7, role='admin')
@@ -452,6 +616,8 @@ class AdminDeleteUser_Should(unittest.TestCase):
 
         self.assertEqual((False, 'deleted_user'), users_service.admin_delete_user(make_user(role='owner'), 7))
         mock_update.assert_not_called()
+        self.mock_delete_avatar.assert_not_called()
+        self.mock_delete_sessions.assert_not_called()
 
     def test_returnsDeletedUser_whenUpdateChangesNoRowsAndUserIsDeleted(self, mock_get, mock_read, mock_update):
         mock_get.return_value = make_user(user_id=7)
@@ -611,17 +777,19 @@ class AdminSearchUsers_Should(unittest.TestCase):
         mock_read.assert_not_called()
 
     def test_returnsProfiles_whenUsersAreFound(self, mock_read):
-        mock_read.return_value = [(*PROFILE_ROW, 0)]
+        avatar_url = 'https://res.cloudinary.com/test/image/upload/avatar-4.jpg'
+        mock_read.return_value = [(*PROFILE_ROW, avatar_url, 0)]
 
         result = users_service.admin_search_users(make_user(role='admin'), 'Test', 10, 20)
 
-        self.assertEqual([UserProfile.from_query_result(*PROFILE_ROW)], result)
+        self.assertEqual([UserProfile.from_query_result(*PROFILE_ROW, avatar_url)], result)
         self.assertEqual(('%Test%', '%Test%', '%Test%', '%Test%', 10, 20), mock_read.call_args[0][1])
         sql = mock_read.call_args[0][0]
         self.assertIn('u.username LIKE ?', sql)
         self.assertIn('u.email LIKE ?', sql)
         self.assertIn('u.first_name LIKE ?', sql)
         self.assertIn('u.last_name LIKE ?', sql)
+        self.assertIn('u.avatar_url', sql)
 
     def test_returnsEmptyList_whenNoUsersMatch(self, mock_read):
         mock_read.return_value = []
@@ -637,9 +805,9 @@ class AdminSearchUsers_Should(unittest.TestCase):
 
     def test_returnsActiveBlockedAndDeletedProfiles_whenCurrentUserIsOwner(self, mock_read):
         mock_read.return_value = [
-            (*PROFILE_ROW, 0),
-            (7, 'blocked', 'admin', True, 'Test', 'Blocked', 'blocked@example.com', 0),
-            (8, 'deleted8', 'owner', True, 'Deleted', 'Deleted', 'deleted8@deleted.com', 1),
+            (*PROFILE_ROW, None, 0),
+            (7, 'blocked', 'admin', True, 'Test', 'Blocked', 'blocked@example.com', None, 0),
+            (8, 'deleted8', 'owner', True, 'Deleted', 'Deleted', 'deleted8@deleted.com', None, 1),
         ]
 
         result = users_service.admin_search_users(make_user(role='owner'), '', 20, 0) or []

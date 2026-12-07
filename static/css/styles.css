@@ -111,7 +111,7 @@ a:hover {
 
 .grid-container-index {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(5, 1fr);
     gap: 16px;
     margin-top: 20px;
 }
@@ -229,6 +229,24 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
     margin: 12px 0;
 }
 
+.profile-avatar {
+    display: block;
+    width: 128px;
+    height: 128px;
+    margin: 0 auto 16px;
+    border: 1px solid #e0d6df;
+    border-radius: 50%;
+    object-fit: cover;
+}
+
+.profile-avatar-form {
+    margin: 32px auto 0;
+}
+
+.profile-avatar-form form + form {
+    margin-top: 16px;
+}
+
 .delete-profile {
     max-width: 600px;
     margin: 32px auto 0;
@@ -331,6 +349,12 @@ footer p:first-child {
     overflow-wrap: anywhere;
 }
 
+.admin-table th:first-child, .admin-table td:first-child {
+    white-space: nowrap;
+    min-width: 40px;
+    text-align: center;
+}
+
 .admin-table tbody tr:last-child td {
     border-bottom: 0;
 }
@@ -358,6 +382,56 @@ footer p:first-child {
 
 .admin-role select, .admin-role button {
     vertical-align: middle;
+}
+
+.admin-avatar {
+    border-left: 1px solid #e0d6df;
+}
+
+.admin-avatar form + form {
+    margin-top: 8px;
+}
+
+.admin-avatar button:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+.admin-avatar .photo-picker {
+    width: 190px;
+    max-width: 100%;
+    margin-bottom: 5px;
+}
+
+.photo-picker input[type="file"] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    border: 0;
+    clip-path: inset(50%);
+}
+
+.photo-picker label.button-link {
+    display: inline-block;
+    margin-bottom: 5px;
+    font-weight: normal;
+}
+
+.admin-avatar .photo-picker label.button-link {
+    padding: 6px 10px;
+}
+
+.photo-picker input:focus-visible + label {
+    outline: 3px solid #668d7f;
+    outline-offset: 3px;
+}
+
+.photo-picker-name {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .admin-table select {

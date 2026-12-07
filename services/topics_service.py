@@ -1,10 +1,9 @@
-from data.models.topics import TopicResponse, TopicCreate, Topic, TopicUpdate, TopicLock, TopicListItem
+from data.models.topics import TopicResponse, TopicCreate, Topic, TopicUpdate, TopicListItem, TopicMember
 from data.models.user import User
 from data.models.reply import Reply
 from data.database import read_query, insert_query, update_query
 from common import permissions, errors
-from typing import Literal
-from fastapi import Query
+from services.users_service import get_user_by_id
 
 
 #GET
@@ -118,7 +117,7 @@ def set_topic_lock(topic_id: int, is_locked, user: User):
     WHERE topic_id = ?
     ''', (is_locked, topic_id))
 
-    return get_topic_by_id(topic_id)
+    return get_topic_by_id(topic_id, user)
 
 
 
@@ -181,6 +180,96 @@ def get_all_topics(search=None, sort='newest', page=1, limit=10, user=None):
     return [TopicListItem.from_query_results(*row) for row in all_topics]
 
 
+def set_topic_privacy(topic_id: int, is_private, user: User):
+    topic = _get_topic_model(topic_id)
+    if not topic:
+        return errors.TOPIC_NOT_FOUND
+
+    if not permissions.can_change_privacy(user, topic):
+        return errors.CANNOT_CHANGE_PRIVACY
+
+    update_query('''
+    UPDATE topics
+    SET is_private = ?
+    WHERE topic_id = ?
+    ''', (is_private, topic_id))
+
+    return get_topic_by_id(topic_id, user)
+
+
+def get_topic_members(topic_id: int, user: User | None):
+    topic = _get_topic_model(topic_id)
+    
+    if not topic:
+        return errors.TOPIC_NOT_FOUND
+
+    if not topic.is_private:
+        return errors.TOPIC_IS_PUBLIC
+    
+    member_ids = _get_topic_member_ids(topic_id)
+
+    if not permissions.can_view_topic(user, topic, member_ids):
+        if user is None:
+            return errors.LOGIN_REQUIRED
+        return errors.CANNOT_VIEW_TOPIC
+
+    return _fetch_topic_members(topic_id)
+
+
+
+def add_topic_member(topic_id: int, user: User, new_member_id: int):
+    topic = _get_topic_model(topic_id)
+
+    if not topic:
+        return errors.TOPIC_NOT_FOUND
+
+    if not topic.is_private:
+        return errors.TOPIC_IS_PUBLIC
+    
+    if not permissions.can_manage_members(user, topic):
+        return errors.CANNOT_MANAGE_MEMBERS
+
+    if not get_user_by_id(new_member_id): 
+        return errors.USER_NOT_FOUND
+
+    if topic.author_id == new_member_id:
+        return errors.AUTHOR_IS_ALREADY_A_MEMBER
+
+    member_ids = _get_topic_member_ids(topic_id)
+
+    if new_member_id in member_ids:
+        return errors.ALREADY_A_MEMBER
+
+    insert_query('''
+    INSERT INTO topic_members (topic_id, user_id)
+    VALUES (?, ?)
+    ''', (topic_id, new_member_id))
+
+    return _fetch_topic_members(topic_id)
+
+
+def remove_topic_member(topic_id: int, user: User, member_id: int):
+    topic = _get_topic_model(topic_id)
+    if not topic:
+        return errors.TOPIC_NOT_FOUND
+    
+    if not permissions.can_remove_member(user, topic, member_id):
+        return errors.CANNOT_MANAGE_MEMBERS
+
+    member_ids = _get_topic_member_ids(topic_id)
+
+    if member_id not in member_ids:
+        return errors.NOT_A_MEMBER
+
+    update_query('''
+    DELETE FROM topic_members 
+    WHERE topic_id = ? AND user_id = ?
+    ''', (topic_id, member_id))
+
+
+
+
+
 
 
 
@@ -207,3 +296,16 @@ def _get_topic_member_ids(topic_id: int) -> list[int]:
     ''', (topic_id,))
 
     return [row[0] for row in rows]
+
+def _fetch_topic_members(topic_id: int) -> list[TopicMember]:
+    members = read_query('''
+    SELECT 
+        u.user_id,
+        u.username
+    FROM users as u
+    JOIN topic_members as tm on tm.user_id = u.user_id
+    WHERE tm.topic_id = ?
+    ORDER BY u.username
+    ''', (topic_id,))
+
+    return [TopicMember.from_query_results(*row) for row in members]

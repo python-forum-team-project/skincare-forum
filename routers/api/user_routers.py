@@ -1,9 +1,13 @@
-from fastapi import APIRouter, HTTPException, Depends, Query
-from data.models.user import User, UserProfile, UserUpdate, UserCreate, BlockUpdate, RoleUpdate, LoginData
+from fastapi import APIRouter, HTTPException, Depends, Query, UploadFile, File, Request
+from fastapi.security import HTTPAuthorizationCredentials
+from data.models.user import User, UserProfile, UserUpdate, UserCreate, BlockUpdate, RoleUpdate, LoginData, PasswordUpdate
 from services.users_service import register, login, get_user_profile, update_user_profile, self_delete_user, admin_search_users, admin_set_blocked, admin_set_role, admin_delete_user
-from services.auth_service import create_token
-from common.auth import get_current_user, get_current_admin
+from services.auth_service import create_token, get_session_from_token
+from common.auth import get_current_user, get_current_admin, bearer_scheme, get_viewer
 from common.errors import EXISTING_USERNAME_OR_EMAIL
+from services.avatar_service import save_avatar, delete_avatar
+from services.users_service import check_admin_avatar_access, change_password
+from services.sessions_service import delete_session, get_online_users_count
 
 
 user_router = APIRouter(prefix='/users', tags=['Users'])
@@ -32,10 +36,33 @@ def login_user(data: LoginData) -> dict:
             detail='Invalid username or password'
         )
 
-    token = create_token(logged_or_not.user_id)
+    token, error = create_token(logged_or_not.user_id)
+
+    if error == 'already_logged_in':
+        raise HTTPException(status_code=409, detail='User is already logged in')
+
+    if token is None:
+        raise HTTPException(status_code=500, detail='Could not create session')
 
     return {'access_token' : token,
             'token_type' : 'bearer'}
+
+
+@user_router.post('/logout', status_code=200)
+def logout_user(credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme)) -> dict:
+    if credentials is None:
+        raise HTTPException(401, 'Not authenticated')
+
+    session = get_session_from_token(credentials.credentials)
+
+    if session is None:
+        raise HTTPException(401, 'Invalid or expired token')
+
+    user_id, session_id = session
+
+    delete_session(user_id, session_id)
+
+    return {'message': 'Successfully logged out'}
 
 
 @user_router.get('/me', response_model=UserProfile , status_code=200)
@@ -68,6 +95,36 @@ def update_profile(data: UserUpdate, current_user: User = Depends(get_current_us
         )
 
     return {'message' : 'Profile updated successfully'}
+
+
+async def read_password_update(request: Request) -> PasswordUpdate:
+    try:
+        return PasswordUpdate.model_validate(await request.json())
+    except ValueError:
+        raise HTTPException(status_code=422, detail='Enter all passwords. The new password must be 8 to 128 characters') from None
+
+
+@user_router.patch('/me/password', status_code=200,
+                   openapi_extra={'requestBody': {'required': True, 'content': {
+                       'application/json': {'schema': PasswordUpdate.model_json_schema()}
+                   }}})
+def update_password(current_user: User = Depends(get_current_user),
+                    data: PasswordUpdate = Depends(read_password_update)) -> dict:
+    success, error = change_password(current_user, data)
+
+    if not success:
+        if error == 'unavailable_user':
+            raise HTTPException(status_code=401, detail='User is unavailable')
+        elif error == 'incorrect_password':
+            raise HTTPException(status_code=403, detail='Current password is incorrect')
+        elif error == 'password_mismatch':
+            raise HTTPException(status_code=422, detail='New passwords do not match')
+        elif error == 'same_password':
+            raise HTTPException(status_code=422, detail='New password must differ from the current password')
+        else:
+            raise HTTPException(status_code=409, detail='Could not change password')
+
+    return {'message': 'Password changed successfully. Please log in again'}
 
 
 @user_router.delete('/me', status_code=204)
@@ -218,3 +275,124 @@ def admin_change_role(user_id: int, data: RoleUpdate, current_user: User = Depen
             )
 
     return {"message": "User role updated successfully"}
+
+
+@user_router.post('/me/avatar', status_code=200)
+def upload_avatar(file: UploadFile = File(...), current_user: User = Depends(get_current_user)):
+    avatar_url, error = save_avatar(current_user.user_id, file.file)
+
+    if error == 'too_large':
+        raise HTTPException(status_code=413, detail='Image is too large')
+
+    if error == 'invalid_image':
+        raise HTTPException(status_code=422, detail='Invalid image')
+
+    if error == 'not_configured':
+        raise HTTPException(status_code=503, detail='Cloudinary is not configured')
+
+    if error == 'upload_failed':
+        raise HTTPException(status_code=502, detail='Avatar upload failed')
+
+    if error == 'inactive_user':
+        raise HTTPException(status_code=401, detail='User is inactive')
+
+    return {'avatar_url': avatar_url}
+
+
+@user_router.delete('/me/avatar')
+def remove_avatar(current_user: User = Depends(get_current_user)):
+    success, error = delete_avatar(current_user.user_id)
+
+    if error == 'not_found':
+        raise HTTPException(status_code=404, detail='User not found')
+
+    if error == 'not_configured':
+        raise HTTPException(status_code=503, detail='Cloudinary is not configured')
+
+    if not success:
+        raise HTTPException(status_code=500, detail='Avatar deletion failed')
+
+    return {'message': 'Avatar deleted successfully'}
+
+
+@user_router.post('/{user_id}/avatar', status_code=200)
+def admin_upload_avatar(user_id: int, file: UploadFile = File(...), current_user: User = Depends(get_current_admin)):
+    error = check_admin_avatar_access(current_user, user_id)
+
+    if error == 'not_admin':
+        raise HTTPException(status_code=403, detail='Admin access required')
+
+    if error == 'not_found':
+        raise HTTPException(status_code=404, detail='User not found')
+
+    if error == 'self_change':
+        raise HTTPException(status_code=403, detail='Manage your own avatar from your profile')
+
+    if error == 'invalid_change':
+        raise HTTPException(status_code=403, detail='Cannot manage the avatar of an Admin or Owner')
+
+    if error == 'deleted_user':
+        raise HTTPException(status_code=409, detail='Cannot manage the avatar of a deleted user')
+
+    if error is not None:
+        raise HTTPException(status_code=403, detail='Avatar access denied')
+
+    avatar_url, error = save_avatar(user_id, file.file, allow_blocked=True)
+
+    if error == 'too_large':
+        raise HTTPException(status_code=413, detail='Image is too large')
+
+    if error == 'invalid_image':
+        raise HTTPException(status_code=422, detail='Invalid image')
+
+    if error == 'not_configured':
+        raise HTTPException(status_code=503, detail='Cloudinary is not configured')
+
+    if error == 'inactive_user':
+        raise HTTPException(status_code=409, detail='User is no longer available')
+
+    if error is not None:
+        raise HTTPException(status_code=502, detail='Avatar upload failed')
+
+    return {'avatar_url': avatar_url}
+
+
+@user_router.delete('/{user_id}/avatar')
+def admin_remove_avatar(user_id: int, current_user: User = Depends(get_current_admin)):
+    error = check_admin_avatar_access(current_user, user_id)
+
+    if error == 'not_admin':
+        raise HTTPException(status_code=403, detail='Admin access required')
+
+    if error == 'not_found':
+        raise HTTPException(status_code=404, detail='User not found')
+
+    if error == 'self_change':
+        raise HTTPException(status_code=403, detail='Manage your own avatar from your profile')
+
+    if error == 'invalid_change':
+        raise HTTPException(status_code=403, detail='Cannot manage the avatar of an Admin or Owner')
+
+    if error == 'deleted_user':
+        raise HTTPException(status_code=409, detail='Cannot manage the avatar of a deleted user')
+
+    if error is not None:
+        raise HTTPException(status_code=403, detail='Avatar access denied')
+
+    success, error = delete_avatar(user_id)
+
+    if error == 'not_found':
+        raise HTTPException(status_code=404, detail='User not found')
+
+    if error == 'not_configured':
+        raise HTTPException(status_code=503, detail='Cloudinary is not configured')
+
+    if not success:
+        raise HTTPException(status_code=500, detail='Avatar deletion failed')
+
+    return {'message': 'Avatar deleted successfully'}
+
+
+@user_router.get('/online', status_code=200)
+def online_users(current_user: User | None = Depends(get_viewer)) -> dict:
+    return {'online_users': get_online_users_count()}

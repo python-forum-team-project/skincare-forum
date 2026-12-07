@@ -1,6 +1,7 @@
 import unittest
+from io import BytesIO
 from unittest.mock import Mock, patch
-from fastapi import HTTPException
+from fastapi import HTTPException, UploadFile
 
 with patch.dict('os.environ', {'JWT_SECRET': 'test-secret'}):
     from routers.web import web_user_routers
@@ -14,11 +15,21 @@ def make_user(user_id=4, role='user'):
 def make_request():
     request = Mock()
     request.session = {'csrf_token': 'test-csrf'}
+    request.cookies = {}
     return request
 
 
 @patch('routers.web.web_user_routers.templates.TemplateResponse')
 class WebRegister_Should(unittest.TestCase):
+
+    def test_loadsRegistrationPage(self, mock_template):
+        request = make_request()
+
+        result = web_user_routers.register_page(request)
+
+        self.assertEqual(mock_template.return_value, result)
+        mock_template.assert_called_once_with(request=request, name='register.html',
+                                               context={'error': None, 'current_user': None})
 
     @patch('routers.web.web_user_routers.register', return_value=4)
     def test_redirectsToLogin_whenRegistrationSucceeds(self, mock_register, mock_template):
@@ -55,9 +66,20 @@ class WebRegister_Should(unittest.TestCase):
 
 
 @patch('routers.web.web_user_routers.templates.TemplateResponse')
-@patch('routers.web.web_user_routers.create_token', return_value='test-token')
+@patch('routers.web.web_user_routers.create_token', return_value=('test-token', None))
 @patch('routers.web.web_user_routers.login')
 class WebLogin_Should(unittest.TestCase):
+
+    def test_loadsLoginPage_withoutAuthenticating(self, mock_login, mock_token, mock_template):
+        request = make_request()
+
+        result = web_user_routers.login_page(request)
+
+        self.assertEqual(mock_template.return_value, result)
+        mock_template.assert_called_once_with(request=request, name='login.html',
+                                               context={'error': None, 'current_user': None, 'message': None})
+        mock_login.assert_not_called()
+        mock_token.assert_not_called()
 
     def test_setsHttpOnlyCookie_whenLoginSucceeds(self, mock_login, mock_token, mock_template):
         mock_login.return_value = make_user()
@@ -81,6 +103,24 @@ class WebLogin_Should(unittest.TestCase):
         self.assertEqual(401, mock_template.call_args.kwargs['status_code'])
         mock_token.assert_not_called()
 
+    def test_returns409_whenUserAlreadyHasSession(self, mock_login, mock_token, mock_template):
+        mock_login.return_value = make_user()
+        mock_token.return_value = (None, 'already_logged_in')
+
+        web_user_routers.login_user(make_request(), 'test_user', 'password123', 'test-csrf')
+
+        self.assertEqual(409, mock_template.call_args.kwargs['status_code'])
+        self.assertEqual('You are already logged in on another device', mock_template.call_args.kwargs['context']['error'])
+        mock_token.assert_called_once_with(4)
+
+    def test_returns500_whenSessionCannotBeCreated(self, mock_login, mock_token, mock_template):
+        mock_login.return_value = make_user()
+        mock_token.return_value = (None, 'session_failed')
+
+        web_user_routers.login_user(make_request(), 'test_user', 'password123', 'test-csrf')
+
+        self.assertEqual(500, mock_template.call_args.kwargs['status_code'])
+
     def test_returns422_whenUsernameIsInvalid(self, mock_login, mock_token, mock_template):
         web_user_routers.login_user(make_request(), 'a', 'password123', 'test-csrf')
 
@@ -98,7 +138,7 @@ class WebLogin_Should(unittest.TestCase):
 class WebLogout_Should(unittest.TestCase):
 
     def test_deletesCookie_andRedirectsHome(self):
-        response = web_user_routers.logout_user(make_request(), 'test-csrf')
+        response = web_user_routers.logout(make_request(), 'test-csrf')
 
         self.assertEqual(303, response.status_code)
         self.assertEqual('/', response.headers['location'])
@@ -107,9 +147,110 @@ class WebLogout_Should(unittest.TestCase):
 
     def test_rejectsInvalidCsrf(self):
         with self.assertRaises(HTTPException) as error:
-            web_user_routers.logout_user(make_request(), 'wrong-csrf')
+            web_user_routers.logout(make_request(), 'wrong-csrf')
 
         self.assertEqual(403, error.exception.status_code)
+
+    @patch('routers.web.web_user_routers.delete_session')
+    @patch('routers.web.web_user_routers.get_session_from_token', return_value=(4, 'session-id'))
+    def test_deletesSessionFromCookie_andClearsCookie(self, mock_token, mock_delete):
+        request = make_request()
+        request.cookies = {'access_token': 'test-token'}
+
+        response = web_user_routers.logout(request, 'test-csrf')
+
+        self.assertEqual('/', response.headers['location'])
+        self.assertIn('Max-Age=0', response.headers['set-cookie'])
+        mock_token.assert_called_once_with('test-token')
+        mock_delete.assert_called_once_with(4, 'session-id')
+
+    @patch('routers.web.web_user_routers.delete_session')
+    @patch('routers.web.web_user_routers.get_session_from_token', return_value=None)
+    def test_clearsCookie_withoutDeletingSession_whenTokenIsInvalid(self, mock_token, mock_delete):
+        request = make_request()
+        request.cookies = {'access_token': 'invalid-token'}
+
+        response = web_user_routers.logout(request, 'test-csrf')
+
+        self.assertIn('Max-Age=0', response.headers['set-cookie'])
+        mock_delete.assert_not_called()
+
+
+@patch('routers.web.web_user_routers.change_password')
+@patch('routers.web.web_user_routers.get_web_current_user')
+class WebPasswordChange_Should(unittest.TestCase):
+
+    def test_redirectsToLogin_andClearsCookie_whenPasswordChanges(self, mock_user, mock_change):
+        mock_user.return_value = make_user()
+        mock_change.return_value = (True, None)
+        request = make_request()
+
+        response = web_user_routers.update_password(request, 'old-password', 'new-password', 'new-password', 'test-csrf')
+
+        self.assertEqual(303, response.status_code)
+        self.assertEqual('/login', response.headers['location'])
+        self.assertIn('Max-Age=0', response.headers['set-cookie'])
+        mock_change.assert_called_once()
+        user, data = mock_change.call_args.args
+        self.assertEqual(make_user(), user)
+        self.assertEqual('new-password', data.new_password)
+        with patch('routers.web.web_user_routers.templates') as mock_templates:
+            web_user_routers.login_page(request)
+            context = mock_templates.TemplateResponse.call_args.kwargs['context']
+
+        self.assertEqual('Password changed successfully. Please log in again', context['message'])
+        self.assertNotIn('password_success_message', request.session)
+
+    def test_redirectsGuest_withoutChangingPassword(self, mock_user, mock_change):
+        mock_user.return_value = None
+
+        response = web_user_routers.update_password(make_request(), 'old-password', 'new-password',
+                                                    'new-password', 'test-csrf')
+
+        self.assertEqual('/login', response.headers['location'])
+        mock_change.assert_not_called()
+
+    def test_rejectsInvalidCsrf_withoutChangingPassword(self, mock_user, mock_change):
+        mock_user.return_value = make_user()
+
+        with self.assertRaises(HTTPException) as error:
+            web_user_routers.update_password(make_request(), 'old-password', 'new-password', 'new-password', 'wrong')
+
+        self.assertEqual(403, error.exception.status_code)
+        mock_change.assert_not_called()
+
+    def test_rejectsInvalidNewPassword_withoutCallingService(self, mock_user, mock_change):
+        mock_user.return_value = make_user()
+        request = make_request()
+
+        response = web_user_routers.update_password(request, 'old-password', 'short', 'short', 'test-csrf')
+
+        self.assertEqual('/profile', response.headers['location'])
+        self.assertNotIn('set-cookie', response.headers)
+        self.assertIn('8 to 128 characters', request.session['password_error_message'])
+        mock_change.assert_not_called()
+
+    def test_showsError_andKeepsCookie_whenPasswordCannotBeChanged(self, mock_user, mock_change):
+        mock_user.return_value = make_user()
+        cases = (
+            ('unavailable_user', 'User is unavailable'),
+            ('incorrect_password', 'Current password is incorrect'),
+            ('password_mismatch', 'New passwords do not match'),
+            ('same_password', 'New password must differ from the current password'),
+            ('password_not_changed', 'Could not change password'),
+        )
+
+        for service_error, message in cases:
+            with self.subTest(service_error=service_error):
+                mock_change.return_value = (False, service_error)
+                request = make_request()
+
+                response = web_user_routers.update_password(request, 'old-password', 'new-password',
+                                                            'new-password', 'test-csrf')
+
+                self.assertEqual('/profile', response.headers['location'])
+                self.assertNotIn('set-cookie', response.headers)
+                self.assertEqual(message, request.session['password_error_message'])
 
 
 class WebProfile_Should(unittest.TestCase):
@@ -155,6 +296,24 @@ class WebProfile_Should(unittest.TestCase):
 
         self.assertEqual('edit_profile.html', self.mock_template.call_args.kwargs['name'])
         self.assertEqual(self.profile, self.mock_template.call_args.kwargs['context']['profile'])
+
+    def test_redirectsGuest_beforeLoadingEditProfile(self):
+        self.mock_user.return_value = None
+
+        response = web_user_routers.edit_profile_page(self.request)
+
+        self.assertEqual('/login', response.headers['location'])
+        self.mock_profile.assert_not_called()
+
+    @patch('routers.web.web_user_routers.self_delete_user')
+    def test_redirectsGuest_beforeDeletingProfile(self, mock_delete):
+        self.mock_user.return_value = None
+
+        response = web_user_routers.delete_user(self.request, 'test_user', 'password123', 'test-csrf')
+
+        self.assertEqual('/login', response.headers['location'])
+        self.mock_profile.assert_not_called()
+        mock_delete.assert_not_called()
 
     @patch('routers.web.web_user_routers.update_user_profile')
     def test_redirectsGuest_beforeUpdatingProfile(self, mock_update):
@@ -280,6 +439,337 @@ class WebProfile_Should(unittest.TestCase):
         mock_delete.assert_not_called()
 
 
+@patch('routers.web.web_user_routers.save_avatar')
+@patch('routers.web.web_user_routers.get_web_current_user')
+class WebUploadAvatar_Should(unittest.TestCase):
+
+    def test_redirectsGuest_beforeUploadingAvatar(self, mock_user, mock_save):
+        mock_user.return_value = None
+
+        with BytesIO() as file:
+            response = web_user_routers.upload_profile_avatar(make_request(), UploadFile(file), 'test-csrf')
+
+        self.assertEqual(303, response.status_code)
+        self.assertEqual('/login', response.headers['location'])
+        mock_save.assert_not_called()
+
+    def test_rejectsInvalidCsrf_beforeUploadingAvatar(self, mock_user, mock_save):
+        mock_user.return_value = make_user()
+
+        with BytesIO() as file, self.assertRaises(HTTPException) as error:
+            web_user_routers.upload_profile_avatar(make_request(), UploadFile(file), 'wrong-csrf')
+
+        self.assertEqual(403, error.exception.status_code)
+        mock_save.assert_not_called()
+
+    def test_redirectsToProfile_andStoresSuccess_whenAvatarIsUploaded(self, mock_user, mock_save):
+        mock_user.return_value = make_user()
+        mock_save.return_value = ('https://res.cloudinary.com/test/image/upload/avatar-4.jpg', None)
+        request = make_request()
+
+        with BytesIO(b'image') as file:
+            response = web_user_routers.upload_profile_avatar(request, UploadFile(file), 'test-csrf')
+            mock_save.assert_called_once_with(4, file)
+
+        self.assertEqual(303, response.status_code)
+        self.assertEqual('/profile', response.headers['location'])
+        self.assertEqual('Avatar updated successfully', request.session['success_message'])
+
+    def test_redirectsToProfile_andStoresError_whenUploadFails(self, mock_user, mock_save):
+        mock_user.return_value = make_user()
+        cases = (
+            ('too_large', 'Image must be at most 5 MiB'),
+            ('invalid_image', 'Invalid image. Please upload JPEG or PNG'),
+            ('not_configured', 'Avatar service is unavailable'),
+            ('upload_failed', 'Avatar upload failed'),
+            ('inactive_user', 'User is inactive'),
+            ('unexpected', 'Something went wrong'),
+        )
+
+        for service_error, message in cases:
+            with self.subTest(service_error=service_error), BytesIO() as file:
+                mock_save.return_value = (None, service_error)
+                request = make_request()
+
+                response = web_user_routers.upload_profile_avatar(request, UploadFile(file), 'test-csrf')
+
+                self.assertEqual(303, response.status_code)
+                self.assertEqual('/profile', response.headers['location'])
+                self.assertEqual(message, request.session['error_message'])
+                self.assertNotIn('success_message', request.session)
+
+
+@patch('routers.web.web_user_routers.delete_avatar')
+@patch('routers.web.web_user_routers.get_web_current_user')
+class WebRemoveAvatar_Should(unittest.TestCase):
+
+    def test_redirectsGuest_beforeDeletingAvatar(self, mock_user, mock_delete):
+        mock_user.return_value = None
+
+        response = web_user_routers.remove_profile_avatar(make_request(), 'test-csrf')
+
+        self.assertEqual(303, response.status_code)
+        self.assertEqual('/login', response.headers['location'])
+        mock_delete.assert_not_called()
+
+    def test_rejectsInvalidCsrf_beforeDeletingAvatar(self, mock_user, mock_delete):
+        mock_user.return_value = make_user()
+
+        with self.assertRaises(HTTPException) as error:
+            web_user_routers.remove_profile_avatar(make_request(), 'wrong-csrf')
+
+        self.assertEqual(403, error.exception.status_code)
+        mock_delete.assert_not_called()
+
+    def test_redirectsToProfile_andStoresSuccess_whenAvatarIsDeleted(self, mock_user, mock_delete):
+        mock_user.return_value = make_user()
+        mock_delete.return_value = (True, None)
+        request = make_request()
+
+        response = web_user_routers.remove_profile_avatar(request, 'test-csrf')
+
+        self.assertEqual(303, response.status_code)
+        self.assertEqual('/profile', response.headers['location'])
+        self.assertEqual('Avatar deleted successfully', request.session['success_message'])
+        mock_delete.assert_called_once_with(4)
+
+    def test_redirectsToProfile_andStoresError_whenDeletionFails(self, mock_user, mock_delete):
+        mock_user.return_value = make_user()
+        cases = (
+            ('not_found', 'User not found'),
+            ('not_configured', 'Avatar service is unavailable'),
+            ('delete_failed', 'Avatar deletion failed'),
+        )
+
+        for service_error, message in cases:
+            with self.subTest(service_error=service_error):
+                mock_delete.return_value = (False, service_error)
+                request = make_request()
+
+                response = web_user_routers.remove_profile_avatar(request, 'test-csrf')
+
+                self.assertEqual(303, response.status_code)
+                self.assertEqual('/profile', response.headers['location'])
+                self.assertEqual(message, request.session['error_message'])
+                self.assertNotIn('success_message', request.session)
+
+
+class ProfileAvatarTemplate_Should(unittest.TestCase):
+
+    def test_showsUploadFormAndError_once_whenThereIsNoAvatar(self):
+        request = make_request()
+        request.session['error_message'] = 'Avatar upload failed'
+        profile = UserProfile.from_query_result(4, 'test_user', 'user', False, 'Test', 'User', 'test@example.com')
+        template = web_user_routers.templates.get_template('profile.html')
+
+        html = template.render(request=request, current_user=profile, profile=profile, csrf_token='test-csrf')
+
+        self.assertIn('action="/profile/avatar" method="post" enctype="multipart/form-data"', html)
+        self.assertIn('type="file" id="avatar" name="file"', html)
+        self.assertIn('Avatar upload failed', html)
+        self.assertNotIn('error_message', request.session)
+        self.assertNotIn('action="/profile/avatar/delete"', html)
+
+    def test_showsAvatarAndRemoveForm_whenProfileHasAvatar(self):
+        avatar_url = 'https://res.cloudinary.com/test/image/upload/avatar-4.jpg'
+        profile = UserProfile.from_query_result(4, 'test_user', 'user', False, 'Test', 'User', 'test@example.com', avatar_url)
+        template = web_user_routers.templates.get_template('profile.html')
+
+        html = template.render(request=make_request(), current_user=profile, profile=profile, csrf_token='test-csrf')
+
+        self.assertIn(f'src="{avatar_url}"', html)
+        self.assertIn('action="/profile/avatar/delete" method="post"', html)
+        self.assertIn('action="/profile/password" method="post"', html)
+        self.assertIn('autocomplete="current-password"', html)
+        self.assertEqual(2, html.count('autocomplete="new-password"'))
+        self.assertEqual(5, html.count('name="csrf_token" value="test-csrf"'))
+
+
+@patch('routers.web.web_user_routers.delete_avatar', return_value=(True, None))
+@patch('routers.web.web_user_routers.save_avatar')
+@patch('services.users_service.is_deleted_user', return_value=False)
+@patch('services.users_service.get_user_by_id')
+@patch('routers.web.web_user_routers.get_web_current_user', return_value=make_user(role='admin'))
+class WebAdminAvatar_Should(unittest.TestCase):
+
+    def test_redirectsGuest_beforeChangingAvatar(self, mock_user, mock_get, mock_deleted, mock_save, mock_delete):
+        mock_user.return_value = None
+
+        response = web_user_routers.admin_update_avatar(make_request(), 7, 'delete', None, 'test-csrf')
+
+        self.assertEqual(303, response.status_code)
+        self.assertEqual('/login', response.headers['location'])
+        mock_get.assert_not_called()
+        mock_delete.assert_not_called()
+
+    def test_storesError_whenTargetUserIsMissing(self, mock_user, mock_get, mock_deleted, mock_save, mock_delete):
+        mock_get.return_value = None
+        request = make_request()
+
+        response = web_user_routers.admin_update_avatar(request, 7, 'delete', None, 'test-csrf')
+
+        self.assertEqual('/admin/users', response.headers['location'])
+        self.assertEqual('User not found', request.session['error_message'])
+        mock_delete.assert_not_called()
+
+    def test_doesNotChangeAvatar_whenFormDataIsIncomplete(self, mock_user, mock_get, mock_deleted, mock_save, mock_delete):
+        mock_get.return_value = make_user(user_id=7)
+        cases = (('upload', 'Please choose a photo'), ('invalid', 'Invalid avatar action'))
+
+        for action, message in cases:
+            with self.subTest(action=action):
+                request = make_request()
+
+                response = web_user_routers.admin_update_avatar(request, 7, action, None, 'test-csrf')
+
+                self.assertEqual('/admin/users', response.headers['location'])
+                self.assertEqual(message, request.session['error_message'])
+
+        mock_save.assert_not_called()
+        mock_delete.assert_not_called()
+
+    def test_storesExpectedError_whenAdminUploadFails(self, mock_user, mock_get, mock_deleted, mock_save, mock_delete):
+        mock_get.return_value = make_user(user_id=7)
+        cases = (
+            ('too_large', 'Image must be at most 5 MiB'),
+            ('invalid_image', 'Invalid image. Please upload JPEG or PNG'),
+            ('not_configured', 'Avatar service is unavailable'),
+            ('upload_failed', 'Avatar upload failed'),
+        )
+
+        for service_error, message in cases:
+            with self.subTest(service_error=service_error), BytesIO(b'image') as file:
+                request = make_request()
+                mock_save.return_value = (None, service_error)
+
+                response = web_user_routers.admin_update_avatar(request, 7, 'upload', UploadFile(file), 'test-csrf')
+
+                self.assertEqual('/admin/users', response.headers['location'])
+                self.assertEqual(message, request.session['error_message'])
+                self.assertNotIn('success_message', request.session)
+
+    def test_storesExpectedError_whenAdminRemovalFails(self, mock_user, mock_get, mock_deleted, mock_save, mock_delete):
+        mock_get.return_value = make_user(user_id=7)
+        cases = (
+            ('not_configured', 'Avatar service is unavailable'),
+            ('delete_failed', 'Avatar deletion failed'),
+        )
+
+        for service_error, message in cases:
+            with self.subTest(service_error=service_error):
+                request = make_request()
+                mock_delete.return_value = (False, service_error)
+
+                response = web_user_routers.admin_update_avatar(request, 7, 'delete', None, 'test-csrf')
+
+                self.assertEqual('/admin/users', response.headers['location'])
+                self.assertEqual(message, request.session['error_message'])
+                self.assertNotIn('success_message', request.session)
+
+    def test_allowsAdminToReplaceModeratorAvatar(self, mock_user, mock_get, mock_deleted, mock_save, mock_delete):
+        mock_get.return_value = make_user(user_id=7, role='moderator')
+        mock_save.return_value = ('https://res.cloudinary.com/test/image/upload/avatar-7.jpg', None)
+        request = make_request()
+
+        with BytesIO(b'image') as file:
+            response = web_user_routers.admin_update_avatar(request, 7, 'upload', UploadFile(file), 'test-csrf')
+            mock_save.assert_called_once_with(7, file, allow_blocked=True)
+
+        self.assertEqual(303, response.status_code)
+        self.assertEqual('/admin/users', response.headers['location'])
+        self.assertEqual('Avatar updated successfully', request.session['success_message'])
+        mock_delete.assert_not_called()
+
+    def test_allowsOwnerToReplaceAnotherOwnerAvatar(self, mock_user, mock_get, mock_deleted, mock_save, mock_delete):
+        mock_user.return_value = make_user(role='owner')
+        mock_get.return_value = make_user(user_id=7, role='owner')
+        mock_save.return_value = ('https://res.cloudinary.com/test/image/upload/avatar-7.jpg', None)
+        request = make_request()
+
+        with BytesIO(b'image') as file:
+            web_user_routers.admin_update_avatar(request, 7, 'upload', UploadFile(file), 'test-csrf')
+            mock_save.assert_called_once_with(7, file, allow_blocked=True)
+
+        self.assertEqual('Avatar updated successfully', request.session['success_message'])
+
+    def test_allowsOwnerToRemoveBlockedAdminAvatar(self, mock_user, mock_get, mock_deleted, mock_save, mock_delete):
+        mock_user.return_value = make_user(role='owner')
+        mock_get.return_value = make_user(user_id=7, role='admin')
+        mock_get.return_value.is_blocked = True
+        request = make_request()
+
+        response = web_user_routers.admin_update_avatar(request, 7, 'delete', None, 'test-csrf')
+
+        self.assertEqual('/admin/users', response.headers['location'])
+        self.assertEqual('Avatar deleted successfully', request.session['success_message'])
+        mock_delete.assert_called_once_with(7)
+        mock_save.assert_not_called()
+
+    def test_rejectsAdminChangingAdminOrOwnerAvatar(self, mock_user, mock_get, mock_deleted, mock_save, mock_delete):
+        for role in ('admin', 'owner'):
+            for action in ('upload', 'delete'):
+                with self.subTest(role=role, action=action), BytesIO(b'image') as file:
+                    mock_get.return_value = make_user(user_id=7, role=role)
+                    request = make_request()
+
+                    web_user_routers.admin_update_avatar(request, 7, action, UploadFile(file), 'test-csrf')
+
+                    self.assertEqual('Cannot manage the avatar of an Admin or Owner', request.session['error_message'])
+
+        mock_save.assert_not_called()
+        mock_delete.assert_not_called()
+
+    def test_rejectsDeletedAccount(self, mock_user, mock_get, mock_deleted, mock_save, mock_delete):
+        mock_get.return_value = make_user(user_id=7)
+        mock_deleted.return_value = True
+        request = make_request()
+
+        web_user_routers.admin_update_avatar(request, 7, 'delete', None, 'test-csrf')
+
+        self.assertEqual('Cannot manage the avatar of a deleted user', request.session['error_message'])
+        mock_save.assert_not_called()
+        mock_delete.assert_not_called()
+
+    def test_rejectsOwnAccount(self, mock_user, mock_get, mock_deleted, mock_save, mock_delete):
+        mock_get.return_value = mock_user.return_value
+        request = make_request()
+
+        web_user_routers.admin_update_avatar(request, 4, 'delete', None, 'test-csrf')
+
+        self.assertEqual('Manage your own avatar from your profile', request.session['error_message'])
+        mock_delete.assert_not_called()
+
+    def test_allowsAdminToReplaceBlockedUserAvatar(self, mock_user, mock_get, mock_deleted, mock_save, mock_delete):
+        mock_get.return_value = make_user(user_id=7)
+        mock_get.return_value.is_blocked = True
+        mock_save.return_value = ('https://res.cloudinary.com/test/image/upload/avatar-7.jpg', None)
+        request = make_request()
+
+        with BytesIO(b'image') as file:
+            web_user_routers.admin_update_avatar(request, 7, 'upload', UploadFile(file), 'test-csrf')
+            mock_save.assert_called_once_with(7, file, allow_blocked=True)
+
+        self.assertEqual('Avatar updated successfully', request.session['success_message'])
+
+    def test_rejectsNonAdmin(self, mock_user, mock_get, mock_deleted, mock_save, mock_delete):
+        mock_user.return_value = make_user(role='moderator')
+
+        with self.assertRaises(HTTPException) as error:
+            web_user_routers.admin_update_avatar(make_request(), 7, 'delete', None, 'test-csrf')
+
+        self.assertEqual(403, error.exception.status_code)
+        mock_get.assert_not_called()
+        mock_delete.assert_not_called()
+
+    def test_rejectsInvalidCsrf(self, mock_user, mock_get, mock_deleted, mock_save, mock_delete):
+        with self.assertRaises(HTTPException) as error:
+            web_user_routers.admin_update_avatar(make_request(), 7, 'delete', None, 'wrong-csrf')
+
+        self.assertEqual(403, error.exception.status_code)
+        mock_get.assert_not_called()
+        mock_delete.assert_not_called()
+
+
 class WebAdmin_Should(unittest.TestCase):
 
     def setUp(self):
@@ -319,6 +809,7 @@ class WebAdmin_Should(unittest.TestCase):
         mock_search.assert_called_once_with(self.admin, 'Test', 10, 20)
         context = mock_template.call_args.kwargs['context']
         self.assertEqual([], context['result'])
+        self.assertEqual(set(), context['online_user_ids'])
         self.assertEqual('Test', context['search'])
         self.assertEqual(10, context['limit'])
         self.assertEqual(20, context['offset'])
@@ -326,6 +817,18 @@ class WebAdmin_Should(unittest.TestCase):
         self.assertEqual('Cannot demote an administrator', context['error'])
         self.assertNotIn('success_message', self.request.session)
         self.assertNotIn('error_message', self.request.session)
+
+    @patch('routers.web.web_user_routers.templates')
+    @patch('routers.web.web_user_routers.get_online_user_ids', return_value={7})
+    @patch('routers.web.web_user_routers.admin_search_users')
+    def test_passesOnlineIdsForUsersOnCurrentPage(self, mock_search, mock_online, mock_templates):
+        mock_search.return_value = [make_user(7), make_user(8)]
+
+        web_user_routers.admin_search(self.request, '', 20, 0)
+
+        mock_online.assert_called_once_with([7, 8])
+        context = mock_templates.TemplateResponse.call_args.kwargs['context']
+        self.assertEqual({7}, context['online_user_ids'])
 
     @patch('routers.web.web_user_routers.admin_set_blocked', return_value=(True, None))
     def test_storesSuccessMessage_whenUserIsBlocked(self, mock_block):
@@ -439,3 +942,127 @@ class WebAdmin_Should(unittest.TestCase):
         self.assertEqual('/admin/users', response.headers['location'])
         self.assertEqual('User deleted successfully', self.request.session['success_message'])
         mock_delete.assert_called_once_with(owner, 7)
+
+    @patch('routers.web.web_user_routers.admin_delete_user')
+    def test_redirectsGuest_beforeDeletingUser(self, mock_delete):
+        self.mock_user.return_value = None
+
+        response = web_user_routers.admin_delete(self.request, 7, 'test-csrf')
+
+        self.assertEqual('/login', response.headers['location'])
+        mock_delete.assert_not_called()
+
+    @patch('routers.web.web_user_routers.admin_delete_user')
+    def test_rejectsNonAdmin_beforeDeletingUser(self, mock_delete):
+        self.mock_user.return_value = make_user()
+
+        with self.assertRaises(HTTPException) as error:
+            web_user_routers.admin_delete(self.request, 7, 'test-csrf')
+
+        self.assertEqual(403, error.exception.status_code)
+        mock_delete.assert_not_called()
+
+    @patch('routers.web.web_user_routers.admin_delete_user')
+    def test_rejectsInvalidCsrf_beforeDeletingUser(self, mock_delete):
+        with self.assertRaises(HTTPException) as error:
+            web_user_routers.admin_delete(self.request, 7, 'wrong-csrf')
+
+        self.assertEqual(403, error.exception.status_code)
+        mock_delete.assert_not_called()
+
+    @patch('routers.web.web_user_routers.admin_delete_user')
+    def test_storesExpectedError_whenUserCannotBeDeleted(self, mock_delete):
+        cases = (
+            ('self_change', 'Cannot delete your own account'),
+            ('not_found', 'User not found'),
+            ('deleted_user', 'User account is already deleted'),
+            ('invalid_change', 'Cannot delete an Admin or Owner'),
+            ('delete_failed', 'Could not delete user account'),
+        )
+
+        for service_error, message in cases:
+            with self.subTest(service_error=service_error):
+                request = make_request()
+                mock_delete.return_value = (False, service_error)
+
+                response = web_user_routers.admin_delete(request, 7, 'test-csrf')
+
+                self.assertEqual(303, response.status_code)
+                self.assertEqual('/admin/users', response.headers['location'])
+                self.assertEqual(message, request.session['error_message'])
+                self.assertNotIn('success_message', request.session)
+
+    @patch('routers.web.web_user_routers.admin_set_blocked')
+    def test_redirectsGuest_beforeBlockingUser(self, mock_block):
+        self.mock_user.return_value = None
+
+        response = web_user_routers.admin_block(self.request, 7, True, 'test-csrf')
+
+        self.assertEqual('/login', response.headers['location'])
+        mock_block.assert_not_called()
+
+    @patch('routers.web.web_user_routers.admin_set_blocked')
+    def test_storesExpectedError_whenStatusCannotBeChanged(self, mock_block):
+        cases = (
+            ('deleted_user', 'Cannot change the status of a deleted user'),
+            ('invalid_change', 'Cannot block or unblock an Admin or Owner'),
+            ('update_failed', 'Could not update user status'),
+        )
+
+        for service_error, message in cases:
+            with self.subTest(service_error=service_error):
+                request = make_request()
+                mock_block.return_value = (False, service_error)
+
+                response = web_user_routers.admin_block(request, 7, True, 'test-csrf')
+
+                self.assertEqual('/admin/users', response.headers['location'])
+                self.assertEqual(message, request.session['error_message'])
+                self.assertNotIn('success_message', request.session)
+
+    @patch('routers.web.web_user_routers.admin_set_role')
+    def test_redirectsGuest_beforeChangingRole(self, mock_role):
+        self.mock_user.return_value = None
+
+        response = web_user_routers.admin_role_update(self.request, 7, 'user', 'test-csrf')
+
+        self.assertEqual('/login', response.headers['location'])
+        mock_role.assert_not_called()
+
+    @patch('routers.web.web_user_routers.admin_set_role')
+    def test_storesExpectedError_whenRoleCannotBeChanged(self, mock_role):
+        cases = (
+            ('self_change', 'Cannot change your own role'),
+            ('not_found', 'User not found'),
+            ('deleted_user', 'Cannot change the role of a deleted user'),
+            ('blocked_user', 'Cannot change the role of a blocked user'),
+            ('update_failed', 'Could not update user role'),
+        )
+
+        for service_error, message in cases:
+            with self.subTest(service_error=service_error):
+                request = make_request()
+                mock_role.return_value = (False, service_error)
+
+                response = web_user_routers.admin_role_update(request, 7, 'user', 'test-csrf')
+
+                self.assertEqual('/admin/users', response.headers['location'])
+                self.assertEqual(message, request.session['error_message'])
+                self.assertNotIn('success_message', request.session)
+
+    @patch('routers.web.web_user_routers.admin_delete_user', return_value=(False, 'not_admin'))
+    @patch('routers.web.web_user_routers.admin_set_role', return_value=(False, 'not_admin'))
+    @patch('routers.web.web_user_routers.admin_set_blocked', return_value=(False, 'not_admin'))
+    def test_raises403_whenAdminServiceRejectsAccess(self, mock_block, mock_role, mock_delete):
+        with self.assertRaises(HTTPException) as block_error:
+            web_user_routers.admin_block(self.request, 7, True, 'test-csrf')
+
+        with self.assertRaises(HTTPException) as role_error:
+            web_user_routers.admin_role_update(self.request, 7, 'user', 'test-csrf')
+
+        with self.assertRaises(HTTPException) as delete_error:
+            web_user_routers.admin_delete(self.request, 7, 'test-csrf')
+
+        for error in (block_error, role_error, delete_error):
+            self.assertEqual(403, error.exception.status_code)
+            self.assertEqual('Admin access required', error.exception.detail)

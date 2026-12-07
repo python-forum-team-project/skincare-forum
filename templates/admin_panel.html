@@ -68,6 +68,7 @@
                             <th scope="col">Role</th>
                             <th scope="col">Status</th>
                             <th scope="col">Actions</th>
+                            <th scope="col" class="admin-avatar">Profile Photo</th>
                         </tr>
                     </thead>
 
@@ -93,6 +94,15 @@
                                         <span class="post-status">Blocked</span>
                                     {% else %}
                                         <span class="status-active">Active</span>
+                                    {% endif %}
+
+                                    {% if not user.is_deleted %}
+                                        <br>
+                                        {% if user.user_id in online_user_ids %}
+                                            <small class="status-active">Online</small>
+                                        {% else %}
+                                            <small>Offline</small>
+                                        {% endif %}
                                     {% endif %}
                                 </td>
 
@@ -199,12 +209,50 @@
 
                                     {% endif %}
                                 </td>
+
+                                <td class="admin-avatar">
+                                    {% if not user.is_deleted and user.user_id != current_user.user_id
+                                          and (current_user.is_owner() or not user.is_admin()) %}
+                                        <form action="/admin/users/{{ user.user_id }}/avatar"
+                                              method="post" enctype="multipart/form-data" class="admin-role">
+
+                                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                            <input type="hidden" name="action" value="upload">
+
+                                            <div class="photo-picker">
+                                                <input type="file" id="avatar-{{ user.user_id }}" name="file"
+                                                       accept="image/jpeg,image/png" required
+                                                       aria-label="Choose photo for {{ user.username }}"
+                                                       aria-describedby="avatar-filename-{{ user.user_id }}">
+                                                <label for="avatar-{{ user.user_id }}" class="button-link">Choose Photo</label>
+                                                <small id="avatar-filename-{{ user.user_id }}" class="photo-picker-name"
+                                                       aria-live="polite">No file selected</small>
+                                            </div>
+
+                                            <button type="submit" class="button-link">Upload Photo</button>
+
+                                        </form>
+
+                                        <form action="/admin/users/{{ user.user_id }}/avatar" method="post">
+
+                                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                                            <input type="hidden" name="action" value="delete">
+                                            {% if user.avatar_url %}
+                                                <a href="{{ user.avatar_url }}">View Photo</a>
+                                                <button type="submit" class="button-link delete-button">Remove Photo</button>
+                                            {% else %}
+                                                <button type="submit" class="button-link delete-button" disabled>Remove Photo</button>
+                                            {% endif %}
+
+                                        </form>
+                                    {% endif %}
+                                </td>
                             </tr>
 
                         {% else %}
 
                             <tr>
-                                <td colspan="7">No users found.</td>
+                                <td colspan="8">No users found.</td>
                             </tr>
 
                         {% endfor %}
@@ -234,5 +282,6 @@
 
     {{ load_footer() }}
 
+    <script src="/static/js/photo-picker.js"></script>
 </body>
 </html>

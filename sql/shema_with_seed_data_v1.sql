@@ -24,11 +24,22 @@ CREATE TABLE `users` (
   password_hash   VARCHAR(255) NOT NULL,
   role_id         INT NOT NULL,
   is_blocked      BOOLEAN NOT NULL DEFAULT FALSE,
+  avatar_url VARCHAR(512) NULL,
   PRIMARY KEY (user_id),
   FOREIGN KEY (role_id) REFERENCES roles (role_id) ON DELETE RESTRICT,
   CONSTRAINT first_name_length CHECK (CHAR_LENGTH(first_name) >= 2),
   CONSTRAINT last_name_length CHECK (CHAR_LENGTH(last_name) >= 2),
   CONSTRAINT username_length CHECK (CHAR_LENGTH(username) >= 2)
+);
+
+
+CREATE TABLE `user_sessions` (
+    user_id INT NOT NULL PRIMARY KEY,
+    session_id VARCHAR(64) NOT NULL UNIQUE,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    last_seen DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    expires_at DATETIME NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
 );
 
 
@@ -99,17 +110,17 @@ VALUES
   (4, 'user');
 
 
-INSERT INTO `users` (user_id, first_name, last_name, email, username, password_hash, role_id, is_blocked)
+INSERT INTO `users` (user_id, first_name, last_name, email, username, password_hash, role_id, is_blocked, avatar_url)
 VALUES 
-  (1, 'Aleksandar', 'Shunev', 'shunev@example.com', 'a7shunev', '$argon2id$v=19$m=65536,t=3,p=4$m7FPQ/feiQnY4fIU0oyRbg$P6gG1dgGZt91ujMF4yvU/D609UplHGT7qe5gdbzsle4', 2, FALSE),
-  (2, 'Sophia', 'Sotirova', 'skincare_master@example.com', 'sophia_92820', '$argon2id$v=19$m=65536,t=3,p=4$q6FvQ6xtZIm7dOaovTCkUg$VtxD7MVpGXKJpMH4oHMW/fLRvyGybIkbRqguPJt2ICg', 1, FALSE),
-  (3, 'Stoyan', 'Mezinov', 'mezinov@example.com', 's.mezinov', '$argon2id$v=19$m=65536,t=3,p=4$4JtJZcUDVI6CKDC7NrxtQw$MHhOdqeeUpJ2D58z9cLVrg3I9Qj3NhsIe+1ssRtndrI', 2, FALSE),
-  (4, 'Tsvetozar', 'Cherkezov', 'zarko@example.com', 'zarko123', '$argon2id$v=19$m=65536,t=3,p=4$aqSewMTT+FaJQB+2pTrmUA$HMU7PgkKI8EMZPSGbYpaaScyxRj0A2/mbO4xqIaPKxg', 4, FALSE),
-  (5, 'Nora',  'Andonova',  'nora_a@example.com',  'nora',  '$argon2id$v=19$m=65536,t=3,p=4$kZ2S2fDsXupG3A3rBSCfgA$FUOCyGo25Te+/3imIUw8DU8ENS3AmGkZnuTwQ7laMeo', 4, FALSE),
-  (6, 'Petar',  'Georgiev', 'petar@example.com',  'petar_g',   '$argon2id$v=19$m=65536,t=3,p=4$jmO7KiSO53wdikRLGSBK6g$cKmkK4dPc6JtA1QcxaDG5f5y7moolrs5Z4AE5VoT840', 4, FALSE),
-  (7, 'Konstantin',  'Valchanov',   'koko@example.com',  'koko',   '$argon2id$v=19$m=65536,t=3,p=4$VQBLjuOiWGlpe7WAr+dKyw$npRKYH6Xnu+GNxaBzCR1WNlTz/Ipfpoxw2uvokf8LGk', 4, FALSE),
-  (8, 'Spam',   'Bot',      'spam@example.com',   'spammer',   '$argon2id$v=19$m=65536,t=3,p=4$ymdX/r1cg26DxoYBtRThbw$Fw74oei8I5DvZhaqLJbUOHhz0z6Z1Xn0P9K72HzFpfQ', 4, TRUE),
-  (9, 'Nikola', 'Petrov',   'nikola@example.com', 'nikola_mod','$argon2id$v=19$m=65536,t=3,p=4$5/RNCkJJneTm2Tfwa69aYw$er0n2zVC+Gs1WX30ueHY9h8f4sO8mrX8IBogE2Qj6dY', 3, FALSE);
+  (1, 'Aleksandar', 'Shunev', 'shunev@example.com', 'a7shunev', '$argon2id$v=19$m=65536,t=3,p=4$m7FPQ/feiQnY4fIU0oyRbg$P6gG1dgGZt91ujMF4yvU/D609UplHGT7qe5gdbzsle4', 2, FALSE, 'https://res.cloudinary.com/vxist3ju/image/upload/v1796396074/skincare-forum/avatar-1.jpg'),
+  (2, 'Sophia', 'Sotirova', 'skincare_master@example.com', 'sophia_92820', '$argon2id$v=19$m=65536,t=3,p=4$q6FvQ6xtZIm7dOaovTCkUg$VtxD7MVpGXKJpMH4oHMW/fLRvyGybIkbRqguPJt2ICg', 1, FALSE,'https://res.cloudinary.com/vxist3ju/image/upload/v1796396106/skincare-forum/avatar-2.jpg'),
+  (3, 'Stoyan', 'Mezinov', 'mezinov@example.com', 's.mezinov', '$argon2id$v=19$m=65536,t=3,p=4$4JtJZcUDVI6CKDC7NrxtQw$MHhOdqeeUpJ2D58z9cLVrg3I9Qj3NhsIe+1ssRtndrI', 2, FALSE,'https://res.cloudinary.com/vxist3ju/image/upload/v1796396130/skincare-forum/avatar-3.jpg'),
+  (4, 'Tsvetozar', 'Cherkezov', 'zarko@example.com', 'zarko123', '$argon2id$v=19$m=65536,t=3,p=4$aqSewMTT+FaJQB+2pTrmUA$HMU7PgkKI8EMZPSGbYpaaScyxRj0A2/mbO4xqIaPKxg', 4, FALSE, NULL),
+  (5, 'Nora',  'Andonova',  'nora_a@example.com',  'nora',  '$argon2id$v=19$m=65536,t=3,p=4$kZ2S2fDsXupG3A3rBSCfgA$FUOCyGo25Te+/3imIUw8DU8ENS3AmGkZnuTwQ7laMeo', 4, FALSE, NULL),
+  (6, 'Petar',  'Georgiev', 'petar@example.com',  'petar_g',   '$argon2id$v=19$m=65536,t=3,p=4$jmO7KiSO53wdikRLGSBK6g$cKmkK4dPc6JtA1QcxaDG5f5y7moolrs5Z4AE5VoT840', 4, FALSE, NULL),
+  (7, 'Konstantin',  'Valchanov',   'koko@example.com',  'koko',   '$argon2id$v=19$m=65536,t=3,p=4$VQBLjuOiWGlpe7WAr+dKyw$npRKYH6Xnu+GNxaBzCR1WNlTz/Ipfpoxw2uvokf8LGk', 4, FALSE, NULL),
+  (8, 'Spam',   'Bot',      'spam@example.com',   'spammer',   '$argon2id$v=19$m=65536,t=3,p=4$ymdX/r1cg26DxoYBtRThbw$Fw74oei8I5DvZhaqLJbUOHhz0z6Z1Xn0P9K72HzFpfQ', 4, TRUE, NULL),
+  (9, 'Nikola', 'Petrov',   'nikola@example.com', 'nikola_mod','$argon2id$v=19$m=65536,t=3,p=4$5/RNCkJJneTm2Tfwa69aYw$er0n2zVC+Gs1WX30ueHY9h8f4sO8mrX8IBogE2Qj6dY', 3, FALSE, NULL);
 
 
 INSERT INTO `topics` (topic_id, author_id, title, content, is_private)

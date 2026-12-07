@@ -1,8 +1,10 @@
-from data.models.user import User, UserCreate, UserProfile, UserUpdate, Role, LoginData
+from data.models.user import User, UserCreate, UserProfile, UserUpdate, Role, LoginData, PasswordUpdate
 from data.database import read_query, insert_query, update_query
 from services.auth_service import hash_password, verify_password
-from mariadb import IntegrityError
-
+from mariadb import Error, IntegrityError
+from services.avatar_service import delete_avatar
+from logging import warning
+from services.sessions_service import delete_user_sessions
 
 def get_user_by_id(user_id: int) -> User | None:
     data = read_query('''SELECT u.user_id, u.username, r.role_name, u.is_blocked
@@ -70,7 +72,7 @@ def login(data: LoginData) -> User | None:
 
 
 def get_user_profile(current_user: User) -> UserProfile | None:
-    profile_data = read_query('''SELECT u.user_id, u.username, r.role_name, u.is_blocked, u.first_name, u.last_name, u.email 
+    profile_data = read_query('''SELECT u.user_id, u.username, r.role_name, u.is_blocked, u.first_name, u.last_name, u.email, u.avatar_url 
                             FROM users u JOIN roles r ON u.role_id = r.role_id 
                             WHERE u.user_id = ?;''',
                          (current_user.user_id, )
@@ -118,6 +120,43 @@ def update_user_profile(current_user: User, data: UserUpdate) -> bool | None:
         raise
 
     return True
+
+
+def change_password(current_user: User, data: PasswordUpdate) -> tuple[bool, str | None]:
+    user_id = current_user.user_id
+    deleted_password = 'deleted password'
+    rows = read_query('''SELECT password_hash FROM users WHERE user_id = ? AND is_blocked = FALSE AND password_hash != ?''',
+                      (user_id, deleted_password)
+                      )
+
+    if not rows:
+        return False, 'unavailable_user'
+
+    current_hash = rows[0][0]
+
+    if not verify_password(data.current_password, current_hash):
+        return False, 'incorrect_password'
+
+    if data.new_password != data.confirm_password:
+        return False, 'password_mismatch'
+
+    if data.new_password == data.current_password:
+        return False, 'same_password'
+
+    password_hash = hash_password(data.new_password)
+    result = update_query('''UPDATE users u LEFT JOIN user_sessions s ON s.user_id = u.user_id SET u.password_hash = ?, s.expires_at = UTC_TIMESTAMP() WHERE u.user_id = ? AND u.is_blocked = FALSE AND u.password_hash != ? AND BINARY u.password_hash = ?''',
+                          (password_hash, user_id, deleted_password, current_hash)
+                          )
+
+    if result == 0:
+        return False, 'password_not_changed'
+
+    try:
+        delete_user_sessions(user_id, expired_only=True)
+    except Error:
+        warning(f'Could not clean up expired sessions for user {user_id}')
+
+    return True, None
 
 
 def is_deleted_user(user_id: int) -> bool:
@@ -169,12 +208,22 @@ def self_delete_user(current_user: User) -> bool:
                                   (deleted_username, deleted_email, deleted_password, user_id)
                                   )
 
-            return result > 0
-
         except IntegrityError as error:
             if error.errno == 1062:
                 continue
             raise
+
+        if result > 0:
+            delete_user_sessions(user_id)
+
+            avatar_deleted, error = delete_avatar(user_id)
+
+            if not avatar_deleted:
+                warning(f'Failed to delete avatar for user {user_id}: {error}')
+
+            return True
+
+        return False
 
     return False
 
@@ -198,6 +247,8 @@ def admin_set_blocked(current_user: User, user_id: int, is_blocked: bool) -> tup
         return False, "deleted_user"
 
     if user.is_blocked == is_blocked:
+        if is_blocked:
+            delete_user_sessions(user_id)
         return True, None
 
     result = update_query('''UPDATE users SET is_blocked = ? WHERE user_id = ? AND password_hash != ?''',
@@ -209,6 +260,9 @@ def admin_set_blocked(current_user: User, user_id: int, is_blocked: bool) -> tup
             return False, "deleted_user"
 
         return False, "not_found"
+
+    if is_blocked:
+        delete_user_sessions(user_id)
 
     return True, None
 
@@ -255,8 +309,8 @@ def admin_delete_user(current_user: User, user_id: int) -> tuple[bool, str | Non
             continue
 
         try:
-            result = update_query('''UPDATE users SET first_name = 'Deleted', last_name = 'Deleted', email = ?, username = ?, password_hash = ?, is_blocked = TRUE 
-                                     WHERE user_id = ? AND password_hash != ?''',
+            result = update_query('''UPDATE users SET first_name = 'Deleted', last_name = 'Deleted', email = ?, username = ?,
+                                         password_hash = ?, is_blocked = TRUE WHERE user_id = ? AND password_hash != ?''',
                                   (deleted_email, deleted_username, deleted_password, user_id, deleted_password)
                                   )
 
@@ -266,12 +320,19 @@ def admin_delete_user(current_user: User, user_id: int) -> tuple[bool, str | Non
 
                 return False, "not_found"
 
-            return True, None
-
         except IntegrityError as error:
             if error.errno == 1062:
                 continue
             raise
+
+        delete_user_sessions(user_id)
+
+        avatar_deleted, error = delete_avatar(user_id)
+
+        if not avatar_deleted:
+            warning(f'Failed to delete avatar for user {user_id}: {error}')
+
+        return True, None
 
     return False, "delete_failed"
 
@@ -316,13 +377,34 @@ def admin_set_role(current_user: User, user_id: int, role_name: str) -> tuple[bo
     return True, None
 
 
+def check_admin_avatar_access(current_user: User, user_id: int) -> str | None:
+    if not current_user.is_admin():
+        return 'not_admin'
+
+    user = get_user_by_id(user_id)
+
+    if user is None:
+        return 'not_found'
+
+    if user.user_id == current_user.user_id:
+        return 'self_change'
+
+    if user.is_admin() and not current_user.is_owner():
+        return 'invalid_change'
+
+    if is_deleted_user(user_id):
+        return 'deleted_user'
+
+    return None
+
+
 def admin_search_users(current_user: User, search: str, limit: int, offset: int) -> list[UserProfile] | None:
     if not current_user.is_admin():
         return None
 
     searching_data = f'%{search}%'
 
-    results = read_query("""SELECT u.user_id, u.username, r.role_name, u.is_blocked, u.first_name, u.last_name, u.email, (u.password_hash = 'deleted password') AS is_deleted FROM users u
+    results = read_query("""SELECT u.user_id, u.username, r.role_name, u.is_blocked, u.first_name, u.last_name, u.email, u.avatar_url, (u.password_hash = 'deleted password') AS is_deleted FROM users u
                                 JOIN roles r ON u.role_id = r.role_id WHERE u.username LIKE ? OR u.email LIKE ? OR u.first_name LIKE ? OR u.last_name LIKE ?
                                 ORDER BY u.user_id LIMIT ? OFFSET ?""",
                          (searching_data, searching_data, searching_data, searching_data, limit, offset)
