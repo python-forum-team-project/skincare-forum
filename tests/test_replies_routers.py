@@ -218,3 +218,8 @@ class StatsRouters_Should(unittest.TestCase):
         mock_service.get_topics_by_replies.return_value = [{'topic_id': 2}]
 
         self.assertEqual([{'topic_id': 2}], stats_routers.top_topics())
+        
+    def test_topUsers_returnsServiceResult(self, mock_service):
+        mock_service.get_top_users.return_value = [{'user_id': 5}]
+
+        self.assertEqual([{'user_id': 5}], stats_routers.top_users())

@@ -17,3 +17,7 @@ def recent_topics():
 @stats_router.get('/top-topics')
 def top_topics():
     return stats_service.get_topics_by_replies()
+
+@stats_router.get('/top-users')
+def top_users():
+    return stats_service.get_top_users()
