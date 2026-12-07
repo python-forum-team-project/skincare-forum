@@ -128,7 +128,7 @@ GitHub Actions checks overall coverage. The commands above check the assignment'
 
 ## Database diagram
 
-The diagram shows the original forum relationships. See the [current SQL schema](sql/shema_with_seed_data_v1.sql) for `user_sessions`, `pending_registrations`, and the newer `users` columns `is_email_verified` and `avatar_url`.
+The diagram shows the original forum relationships. See the [current SQL schema](sql/shema_with_seed_data_v1.sql)
 
 ![Forum database relationship diagram](sql/Shema_Diagram.jpg)
 
