@@ -1,8 +1,8 @@
-DROP DATABASE IF EXISTS forum;
-CREATE DATABASE forum 
+DROP DATABASE IF EXISTS skincare;
+CREATE DATABASE skincare
 CHARACTER SET utf8mb4
 COLLATE utf8mb4_unicode_ci;
-USE forum;
+USE skincare;
 
 SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;
 SET default_storage_engine = InnoDB;
