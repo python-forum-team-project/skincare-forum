@@ -7,6 +7,7 @@ from routers.api.replies_routers import replies_router
 from routers.api.stats_routers import stats_router
 from routers.web.web_home_routers import web_home_router
 from routers.web.web_user_routers import web_user_router
+from routers.web.web_topic_routers import web_topic_router
 from starlette.middleware.sessions import SessionMiddleware
 from os import environ
 from dotenv import load_dotenv
@@ -27,6 +28,7 @@ app.include_router(replies_router)
 app.include_router(stats_router)
 app.include_router(web_home_router)
 app.include_router(web_user_router)
+app.include_router(web_topic_router)
 
 
 
