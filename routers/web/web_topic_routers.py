@@ -7,7 +7,8 @@ from common.auth import get_web_current_user
 from common.csrf import csrf_context, verify_csrf
 from data.models.topics import TopicCreate, TopicUpdate
 from services.topics_service import (get_all_topics, get_topic_by_id, get_topic_permissions,
-                                     create_topic, update_topic, SORT_OPTIONS)
+                                     create_topic, update_topic, delete_topic, set_topic_lock,
+                                     set_topic_privacy, SORT_OPTIONS)
 
 
 web_topic_router = APIRouter(prefix='/forum', tags=['Web Topics'])
@@ -21,6 +22,9 @@ ERROR_PAGES = {
     errors.LOGIN_REQUIRED: (401, 'This topic is private. Log in to see if you have access.'),
     errors.CANNOT_VIEW_TOPIC: (403, 'This topic is private. Only its author and invited members can see it.'),
     errors.CANNOT_EDIT_TOPIC: (403, 'Only the author can edit a topic, and locked topics cannot be edited.'),
+    errors.CANNOT_DELETE_TOPIC: (403, 'Only the author or an admin can delete this topic.'),
+    errors.CANNOT_LOCK_TOPIC: (403, 'Only admins can lock or unlock topics.'),
+    errors.CANNOT_CHANGE_PRIVACY: (403, 'Only the author or an admin can change who can see this topic.'),
 }
 
 # Form field -> the rule a person should read when that field is invalid
@@ -69,7 +73,8 @@ def topics_page(request: Request, search: str = '', sort: str = 'newest', page: 
                                                'search': search,
                                                'sort': sort,
                                                'page': page,
-                                               'has_next_page': len(topics) == TOPICS_PER_PAGE})
+                                               'has_next_page': len(topics) == TOPICS_PER_PAGE,
+                                               'message': request.session.pop('message', None)})
 
 
 
@@ -178,4 +183,58 @@ def edit_topic_submit(request: Request, topic_id: int, title: str = Form(''), co
         return render_error(request, current_user, result)
 
     request.session['message'] = 'Your changes were saved.'
+    return RedirectResponse(url=f'/forum/topics/{topic_id}', status_code=303)
+
+
+# ---------- Action buttons on the topic page (POST only, no page of their own) ----------
+
+@web_topic_router.post('/topics/{topic_id}/delete')
+def delete_topic_submit(request: Request, topic_id: int, csrf_token: str = Form(...)):
+    verify_csrf(request, csrf_token)
+
+    current_user = get_web_current_user(request)
+    if current_user is None:
+        return RedirectResponse(url='/login', status_code=303)
+
+    result = delete_topic(topic_id, current_user)
+    if isinstance(result, str):
+        return render_error(request, current_user, result)
+
+    # The topic no longer exists, so we go back to the list instead of to the topic
+    request.session['message'] = 'The topic was deleted.'
+    return RedirectResponse(url='/forum/topics', status_code=303)
+
+
+@web_topic_router.post('/topics/{topic_id}/lock')
+def lock_topic_submit(request: Request, topic_id: int, is_locked: bool = Form(...),
+                      csrf_token: str = Form(...)):
+    verify_csrf(request, csrf_token)
+
+    current_user = get_web_current_user(request)
+    if current_user is None:
+        return RedirectResponse(url='/login', status_code=303)
+
+    result = set_topic_lock(topic_id, is_locked, current_user)
+    if isinstance(result, str):
+        return render_error(request, current_user, result)
+
+    request.session['message'] = 'The topic is now locked.' if is_locked else 'The topic is now unlocked.'
+    return RedirectResponse(url=f'/forum/topics/{topic_id}', status_code=303)
+
+
+@web_topic_router.post('/topics/{topic_id}/privacy')
+def privacy_topic_submit(request: Request, topic_id: int, is_private: bool = Form(...),
+                         csrf_token: str = Form(...)):
+    verify_csrf(request, csrf_token)
+
+    current_user = get_web_current_user(request)
+    if current_user is None:
+        return RedirectResponse(url='/login', status_code=303)
+
+    result = set_topic_privacy(topic_id, is_private, current_user)
+    if isinstance(result, str):
+        return render_error(request, current_user, result)
+
+    request.session['message'] = ('The topic is now private.' if is_private
+                                  else 'The topic is now public.')
     return RedirectResponse(url=f'/forum/topics/{topic_id}', status_code=303)

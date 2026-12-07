@@ -35,7 +35,8 @@ class WebTopicsPage_Should(unittest.TestCase):
         mock_topics.assert_called_once_with(search=None, sort='newest', page=1, limit=10, user=None)
         mock_template.assert_called_once_with(request=request, name='topics.html',
                                               context={'current_user': None, 'topics': [], 'search': '',
-                                                       'sort': 'newest', 'page': 1, 'has_next_page': False})
+                                                       'sort': 'newest', 'page': 1, 'has_next_page': False,
+                                                       'message': None})
 
     def test_passesLoggedInUser_toService(self, mock_user, mock_topics, mock_template):
         user = make_user()
@@ -392,3 +393,87 @@ class WebEditTopicSubmit_Should(unittest.TestCase):
         self.assertEqual(303, response.status_code)
         self.assertEqual('/forum/topics/42', response.headers['location'])
         self.assertEqual('Your changes were saved.', request.session['message'])
+
+
+
+class WebTopicActions_Should(unittest.TestCase):
+    """Delete, lock and privacy all follow the same steps, so they share these tests."""
+
+    ACTIONS = [
+        # (router function, service it calls, extra form value, success message, where it redirects)
+        ('delete_topic_submit', 'delete_topic', None, 'The topic was deleted.', '/forum/topics'),
+        ('lock_topic_submit', 'set_topic_lock', True, 'The topic is now locked.', '/forum/topics/42'),
+        ('lock_topic_submit', 'set_topic_lock', False, 'The topic is now unlocked.', '/forum/topics/42'),
+        ('privacy_topic_submit', 'set_topic_privacy', True, 'The topic is now private.', '/forum/topics/42'),
+        ('privacy_topic_submit', 'set_topic_privacy', False, 'The topic is now public.', '/forum/topics/42'),
+    ]
+
+    def call(self, route_name, request, value, csrf_token='test-csrf'):
+        route = getattr(web_topic_routers, route_name)
+        if value is None:
+            return route(request, 42, csrf_token)
+        return route(request, 42, value, csrf_token)
+
+    def test_rejectInvalidCsrfToken(self):
+        for route_name, service_name, value, _, _ in self.ACTIONS:
+            with self.subTest(route=route_name, value=value), \
+                 patch(f'routers.web.web_topic_routers.{service_name}') as mock_service:
+                with self.assertRaises(HTTPException):
+                    self.call(route_name, make_request(), value, csrf_token='wrong-token')
+                mock_service.assert_not_called()
+
+    def test_redirectGuest_toLogin(self):
+        for route_name, service_name, value, _, _ in self.ACTIONS:
+            with self.subTest(route=route_name, value=value), \
+                 patch('routers.web.web_topic_routers.get_web_current_user', return_value=None), \
+                 patch(f'routers.web.web_topic_routers.{service_name}') as mock_service:
+                response = self.call(route_name, make_request(), value)
+
+                self.assertEqual('/login', response.headers['location'])
+                mock_service.assert_not_called()
+
+    def test_showErrorPage_whenServiceRefuses(self):
+        refusals = {'delete_topic': errors.CANNOT_DELETE_TOPIC,
+                    'set_topic_lock': errors.CANNOT_LOCK_TOPIC,
+                    'set_topic_privacy': errors.CANNOT_CHANGE_PRIVACY}
+
+        for route_name, service_name, value, _, _ in self.ACTIONS:
+            with self.subTest(route=route_name, value=value), \
+                 patch('routers.web.web_topic_routers.get_web_current_user', return_value=make_user()), \
+                 patch(f'routers.web.web_topic_routers.{service_name}', return_value=refusals[service_name]), \
+                 patch('routers.web.web_topic_routers.templates.TemplateResponse') as mock_template:
+                request = make_request()
+
+                self.call(route_name, request, value)
+
+                kwargs = mock_template.call_args.kwargs
+                self.assertEqual('error.html', kwargs['name'])
+                self.assertEqual(403, kwargs['status_code'])
+                self.assertNotIn('message', request.session)
+
+    def test_showNotFoundPage_whenTopicDoesNotExist(self):
+        for route_name, service_name, value, _, _ in self.ACTIONS:
+            with self.subTest(route=route_name, value=value), \
+                 patch('routers.web.web_topic_routers.get_web_current_user', return_value=make_user()), \
+                 patch(f'routers.web.web_topic_routers.{service_name}', return_value=errors.TOPIC_NOT_FOUND), \
+                 patch('routers.web.web_topic_routers.templates.TemplateResponse') as mock_template:
+                self.call(route_name, make_request(), value)
+
+                self.assertEqual(404, mock_template.call_args.kwargs['status_code'])
+
+    def test_callService_flashMessage_andRedirect_onSuccess(self):
+        for route_name, service_name, value, message, location in self.ACTIONS:
+            user = make_user()
+            with self.subTest(route=route_name, value=value), \
+                 patch('routers.web.web_topic_routers.get_web_current_user', return_value=user), \
+                 patch(f'routers.web.web_topic_routers.{service_name}',
+                       return_value=None if value is None else make_topic_response()) as mock_service:
+                request = make_request()
+
+                response = self.call(route_name, request, value)
+
+                expected_args = (42, user) if value is None else (42, value, user)
+                mock_service.assert_called_once_with(*expected_args)
+                self.assertEqual(303, response.status_code)
+                self.assertEqual(location, response.headers['location'])
+                self.assertEqual(message, request.session['message'])
