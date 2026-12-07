@@ -168,7 +168,7 @@ def verify_registration(token: str) -> tuple[int | None, str | None]:
     return user_id, None
 
 
-def resend_verification_email(email: str) -> tuple[bool, str | None]:
+def resend_verification_email(email: str, expected_registration_id: int | None = None) -> tuple[bool, str | None]:
     delete_expired_registrations()
 
     result = read_query('''SELECT registration_id, first_name, email, token_hash FROM pending_registrations WHERE email = ? AND expires_at > UTC_TIMESTAMP()''',
@@ -179,6 +179,9 @@ def resend_verification_email(email: str) -> tuple[bool, str | None]:
         return False, 'registration_not_found'
 
     registration_id, first_name, email, old_token_hash = result[0]
+
+    if expected_registration_id is not None and registration_id != expected_registration_id:
+        return False, 'registration_not_found'
 
     token = token_urlsafe(32)
     token_hash = sha256(token.encode()).hexdigest()

@@ -8,7 +8,7 @@ from mariadb import IntegrityError
 with patch.dict('os.environ', {'JWT_SECRET': 'test-secret'}):
     from routers.api import user_routers
     from routers.web import web_user_routers
-from data.models.user import User, UserCreate, UserUpdate, LoginData, BlockUpdate, RoleUpdate, PasswordUpdate
+from data.models.user import User, UserCreate, UserUpdate, LoginData, BlockUpdate, RoleUpdate, PasswordUpdate, EmailVerification, EmailResend
 
 
 def make_user(role='user'):
@@ -17,25 +17,62 @@ def make_user(role='user'):
 
 class RegisterUser_Should(unittest.TestCase):
 
-    @patch('routers.api.user_routers.register')
-    def test_returnsNewId_whenRegistrationSucceeds(self, mock_register):
+    @patch('routers.api.user_routers.create_pending_registration', return_value=(True, None))
+    def test_returnsMessage_whenPendingRegistrationIsCreated(self, mock_register):
         data = UserCreate(first_name='Test', last_name='User', email='test@example.com',
                           username='test_user', password='password123')
-        mock_register.return_value = 4
-
-        self.assertEqual({'user_id': 4}, user_routers.register_user(data))
+        self.assertEqual({'message': 'Please check your email to complete your registration'},
+                         user_routers.register_user(data))
         mock_register.assert_called_once_with(data)
 
-    @patch('routers.api.user_routers.register')
-    def test_raises409_whenUsernameOrEmailExists(self, mock_register):
+    @patch('routers.api.user_routers.create_pending_registration')
+    def test_raisesExpectedError_whenRegistrationFails(self, mock_register):
         data = UserCreate(first_name='Test', last_name='User', email='test@example.com',
                           username='test_user', password='password123')
-        mock_register.return_value = None
+        cases = (('existing_user', 409), ('pending_registration', 409), ('email_failed', 503), ('unknown', 500))
 
-        with self.assertRaises(HTTPException) as error:
-            user_routers.register_user(data)
+        for service_error, status in cases:
+            with self.subTest(service_error=service_error):
+                mock_register.return_value = (False, service_error)
+                with self.assertRaises(HTTPException) as error:
+                    user_routers.register_user(data)
 
-        self.assertEqual(409, error.exception.status_code)
+                self.assertEqual(status, error.exception.status_code)
+
+
+class EmailVerification_Should(unittest.TestCase):
+
+    @patch('routers.api.user_routers.verify_registration', return_value=(7, None))
+    def test_returnsUserId_whenEmailIsVerified(self, mock_verify):
+        data = EmailVerification(token='a' * 43)
+
+        self.assertEqual({'user_id': 7, 'message': 'Email successfully verified. You can now log in.'},
+                         user_routers.verify_email(data))
+        mock_verify.assert_called_once_with(data.token)
+
+    @patch('routers.api.user_routers.verify_registration')
+    def test_raisesExpectedError_whenVerificationFails(self, mock_verify):
+        data = EmailVerification(token='a' * 43)
+
+        for service_error, status in (('invalid_token', 400), ('existing_user', 409), ('unknown', 500)):
+            with self.subTest(service_error=service_error):
+                mock_verify.return_value = (None, service_error)
+                with self.assertRaises(HTTPException) as error:
+                    user_routers.verify_email(data)
+
+                self.assertEqual(status, error.exception.status_code)
+
+    @patch('routers.api.user_routers.resend_verification_email')
+    def test_returnsSameMessage_regardlessOfResendResult(self, mock_resend):
+        data = EmailResend(email='test@example.com')
+        expected = {'message': 'If a pending registration exists, a verification email will be sent when available'}
+
+        for result in ((True, None), (False, 'registration_not_found'), (False, 'resend_not_available'), (False, 'email_failed')):
+            with self.subTest(result=result):
+                mock_resend.return_value = result
+                self.assertEqual(expected, user_routers.resend_verification(data))
+
+        mock_resend.assert_called_with('test@example.com')
 
 
 @patch('routers.api.user_routers.create_token')

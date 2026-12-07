@@ -9,7 +9,8 @@ from services.auth_service import create_token, EXPIRE_MINUTES, get_session_from
 from common.auth import get_web_current_user
 from common.csrf import csrf_context, verify_csrf
 from services.avatar_service import save_avatar, delete_avatar
-from services.users_service import check_admin_avatar_access, change_password
+from services.users_service import check_admin_avatar_access, change_password, EMAIL_VERIFICATION_EXPIRE_MINUTES
+from services.email_service import get_pending_registration, get_check_email_registration
 from services.sessions_service import delete_session, get_online_user_ids
 from os import environ
 
@@ -54,9 +55,46 @@ def register_user(request: Request, first_name: str = Form(...), last_name: str 
 
         return RedirectResponse(url='/register', status_code=303)
 
-    request.session['success_message'] = 'Please check your email to complete your registration.'
+    registration_email = str(new_user.email)
+    registration = get_pending_registration(registration_email)
+    request.session.pop('pending_registration', None)
+    request.session.pop('check_email_message', None)
 
-    return RedirectResponse(url='/login', status_code=303)
+    if registration is not None:
+        request.session['pending_registration'] = {'id': registration[0], 'email': registration_email}
+
+    return RedirectResponse(url='/check-email', status_code=303)
+
+
+@web_user_router.get('/check-email', response_class=HTMLResponse)
+def check_email_page(request: Request):
+    registration = get_check_email_registration(request.session)
+
+    if registration is None:
+        return RedirectResponse(url='/register', status_code=303)
+
+    email, _, resend_seconds = registration
+    message = request.session.pop('check_email_message', None)
+
+    return templates.TemplateResponse(request=request, name='check_email.html', headers={'Cache-Control': 'no-store'},
+                                      context={'email': email, 'resend_seconds': resend_seconds, 'message': message,
+                                               'expiry_minutes': EMAIL_VERIFICATION_EXPIRE_MINUTES, 'current_user': None})
+
+
+@web_user_router.post('/check-email/resend')
+def resend_pending_verification(request: Request, csrf_token: str = Form(...)):
+    verify_csrf(request, csrf_token)
+
+    registration = get_check_email_registration(request.session)
+
+    if registration is None:
+        return RedirectResponse(url='/register', status_code=303)
+
+    email, registration_id, _ = registration
+    resend_verification_email(email, expected_registration_id=registration_id)
+    request.session['check_email_message'] = 'If a pending registration exists, a verification email will be sent when available.'
+
+    return RedirectResponse(url='/check-email', status_code=303)
 
 
 @web_user_router.get('/verify-email')
@@ -80,6 +118,7 @@ def verify_email(request: Request, token: str = ''):
         return RedirectResponse(url='/login', status_code=303)
 
     request.session['success_message'] = 'Your email has been successfully verified. You can now log in.'
+    get_check_email_registration(request.session)
 
     return RedirectResponse(url='/login', status_code=303)
 

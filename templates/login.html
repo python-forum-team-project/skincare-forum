@@ -18,6 +18,20 @@
         <p class="page-description">Welcome back to our skincare community.</p>
         <div class="grid-form-container">
         {{ user_form('/login', 'Login', error, csrf_token) }}
+
+            <details class="verification-resend">
+                <summary>Didn't receive your verification email?</summary>
+                <form action="/resend-verification" method="post">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <div class="grid-container-lr">
+                        <fieldset>
+                            <label for="verification-email">Email</label>
+                            <input id="verification-email" name="email" type="email" autocomplete="email" required>
+                        </fieldset>
+                        <button type="submit">Resend Verification Email</button>
+                    </div>
+                </form>
+            </details>
         </div>
     </main>
 

@@ -38,15 +38,16 @@ class User_Should(unittest.TestCase):
 class UserProfile_Should(unittest.TestCase):
 
     def test_defaultsAvatarUrlToNone_whenRowHasNoAvatarColumn(self):
-        profile = UserProfile.from_query_result(4, 'test_user', 'user', False, 'Test', 'User', 'test@example.com')
+        profile = UserProfile.from_query_result(4, 'test_user', 'user', False, 'Test', 'User', 'test@example.com', False)
 
         self.assertIsNone(profile.avatar_url)
 
     def test_includesAvatarUrl_inProfileData(self):
         avatar_url = 'https://res.cloudinary.com/test/image/upload/avatar-4.jpg'
-        profile = UserProfile.from_query_result(4, 'test_user', 'user', False, 'Test', 'User', 'test@example.com', avatar_url)
+        profile = UserProfile.from_query_result(4, 'test_user', 'user', False, 'Test', 'User', 'test@example.com', True, avatar_url)
 
         self.assertEqual(avatar_url, profile.model_dump()['avatar_url'])
+        self.assertTrue(profile.is_email_verified)
 
 
 class UserCreate_Should(unittest.TestCase):
