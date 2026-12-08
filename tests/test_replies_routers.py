@@ -201,6 +201,46 @@ class RepliesRouters_Should(unittest.TestCase):
         mock_votes.remove_vote.assert_not_called()
 
 
+@patch('routers.api.replies_routers.replies_service')
+class ReplyVisibility_Should(unittest.TestCase):
+
+    def test_deletesOwnReply(self, mock_service):
+        mock_service.get_by_id.return_value = make_reply()
+
+        replies_routers.delete_reply(1, make_user())
+
+        mock_service.delete.assert_called_once_with(1)
+
+    def test_rejectsDeletionOfAnotherUsersReply(self, mock_service):
+        mock_service.get_by_id.return_value = make_reply()
+
+        with self.assertRaises(HTTPException) as ctx:
+            replies_routers.delete_reply(1, make_user(user_id=6))
+
+        self.assertEqual(403, ctx.exception.status_code)
+        mock_service.delete.assert_not_called()
+
+    @patch('routers.api.replies_routers.votes_service')
+    def test_countsVotesForInvitedMemberOfPrivateTopic(self, mock_votes, mock_service):
+        mock_service.get_by_id.return_value = make_reply()
+        set_topic(mock_service, is_private=True, member_ids=[6])
+        mock_votes.count_votes.return_value = {'likes': 2, 'dislikes': 1}
+
+        self.assertEqual({'likes': 2, 'dislikes': 1}, replies_routers.get_votes(1, make_user(user_id=6)))
+        mock_votes.count_votes.assert_called_once_with(1)
+
+    @patch('routers.api.replies_routers.votes_service')
+    def test_hidesPrivateTopicVotesFromNonMember(self, mock_votes, mock_service):
+        mock_service.get_by_id.return_value = make_reply()
+        set_topic(mock_service, is_private=True)
+
+        with self.assertRaises(HTTPException) as ctx:
+            replies_routers.get_votes(1, make_user(user_id=6))
+
+        self.assertEqual(403, ctx.exception.status_code)
+        mock_votes.count_votes.assert_not_called()
+
+
 @patch('routers.api.stats_routers.stats_service')
 class StatsRouters_Should(unittest.TestCase):
 

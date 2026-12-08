@@ -125,6 +125,28 @@ class Login_Should(unittest.TestCase):
 @patch('services.users_service.get_user_by_id')
 class UpdateUserProfile_Should(unittest.TestCase):
 
+    def test_rollsBack_whenUserDisappearsBeforeTheUpdate(self, mock_get, mock_connection):
+        mock_get.return_value = make_user()
+        conn = mock_connection.return_value.__enter__.return_value
+        cursor = conn.cursor.return_value
+        cursor.fetchone.return_value = None
+
+        self.assertIsNone(users_service.update_user_profile(make_user(), UserUpdate(first_name='New')))
+        cursor.execute.assert_called_once()
+        conn.rollback.assert_called_once_with()
+        conn.commit.assert_not_called()
+
+    def test_rollsBack_whenCommitFails(self, mock_get, mock_connection):
+        mock_get.return_value = make_user()
+        conn = mock_connection.return_value.__enter__.return_value
+        conn.cursor.return_value.fetchone.return_value = ('test@example.com',)
+        conn.commit.side_effect = Error('Commit failed')
+
+        with self.assertRaises(Error):
+            users_service.update_user_profile(make_user(), UserUpdate(first_name='New'))
+
+        conn.rollback.assert_called_once_with()
+
     def test_returnsNone_whenUserDoesNotExist(self, mock_get, mock_connection):
         mock_get.return_value = None
 
@@ -343,6 +365,45 @@ class SelfDeleteUser_Should(unittest.TestCase):
         self.cursor.execute.assert_any_call('DELETE FROM password_reset_tokens WHERE user_id = ?', (4,))
         self.cursor.execute.assert_any_call('DELETE FROM user_sessions WHERE user_id = ?', (4,))
 
+    def test_retriesAnonymization_whenIdentifiersCollide(self, mock_read):
+        user_id = 2147483647
+        duplicate = IntegrityError('Duplicate username')
+        duplicate.errno = 1062
+        mock_read.side_effect = [[], [(9,)], []]
+        self.cursor.execute.side_effect = [duplicate, None, None, None]
+        self.cursor.rowcount = 1
+
+        self.assertTrue(users_service.self_delete_user(make_user(user_id=user_id)))
+
+        self.assertEqual('del2147483647', mock_read.call_args_list[0].args[1][0])
+        self.assertEqual('del7fffffff_1', mock_read.call_args_list[1].args[1][0])
+        self.assertEqual(('del7fffffff_2', 'deleted2147483647_2@deleted.com', 'deleted password', user_id),
+                         self.cursor.execute.call_args_list[1].args[1])
+        self.conn.rollback.assert_called_once_with()
+        self.conn.commit.assert_called_once_with()
+        self.mock_delete_avatar.assert_called_once_with(user_id)
+
+    def test_propagatesNonDuplicateError_withoutRemovingAvatar(self, mock_read):
+        error = IntegrityError('Foreign key error')
+        error.errno = 1452
+        self.cursor.execute.side_effect = error
+
+        with self.assertRaises(IntegrityError):
+            users_service.self_delete_user(make_user())
+
+        self.conn.rollback.assert_called_once_with()
+        self.conn.commit.assert_not_called()
+        self.mock_delete_avatar.assert_not_called()
+
+    def test_returnsFalse_whenNoUniqueAnonymizedIdentifierIsAvailable(self, mock_read):
+        mock_read.return_value = [(9,)]
+
+        self.assertFalse(users_service.self_delete_user(make_user()))
+
+        self.assertEqual(1000, mock_read.call_count)
+        self.mock_connection.assert_not_called()
+        self.mock_delete_avatar.assert_not_called()
+
     def test_returnsFalse_whenNoAccountIsChanged(self, mock_read):
         self.cursor.rowcount = 0
 
@@ -390,6 +451,18 @@ class AdminSetBlocked_Should(unittest.TestCase):
         self.addCleanup(connection_patch.stop)
         self.conn = self.mock_connection.return_value.__enter__.return_value
         self.cursor = self.conn.cursor.return_value
+
+    def test_rollsBack_whenChangingBlockedStatusFails(self, mock_get):
+        mock_get.return_value = make_user(user_id=7)
+        self.cursor.fetchone.return_value = (False, 'hashed-password')
+        self.cursor.execute.side_effect = [None, Error('Update failed')]
+
+        with self.assertRaises(Error):
+            users_service.admin_set_blocked(make_user(role='admin'), 7, True)
+
+        self.conn.rollback.assert_called_once_with()
+        self.conn.commit.assert_not_called()
+        self.assertEqual(2, self.cursor.execute.call_count)
 
     def test_returnsNotAdmin_whenUserIsNotAdmin(self, mock_get):
         self.assertEqual((False, 'not_admin'), users_service.admin_set_blocked(make_user(), 7, True))
@@ -517,6 +590,49 @@ class AdminDeleteUser_Should(unittest.TestCase):
         self.addCleanup(connection_patch.stop)
         self.conn = self.mock_connection.return_value.__enter__.return_value
         self.cursor = self.conn.cursor.return_value
+
+    def test_retriesAnonymization_whenIdentifiersCollide(self, mock_get, mock_read):
+        user_id = 2147483647
+        mock_get.return_value = make_user(user_id=user_id)
+        mock_read.side_effect = [[('hashed-password',)], [], [(9,)], []]
+        duplicate = IntegrityError('Duplicate username')
+        duplicate.errno = 1062
+        self.cursor.execute.side_effect = [duplicate, None, None, None]
+        self.cursor.rowcount = 1
+
+        self.assertEqual((True, None), users_service.admin_delete_user(make_user(role='admin'), user_id))
+
+        self.assertEqual('del2147483647', mock_read.call_args_list[1].args[1][0])
+        self.assertEqual('del7fffffff_1', mock_read.call_args_list[2].args[1][0])
+        self.assertEqual(('deleted2147483647_2@deleted.com', 'del7fffffff_2', 'deleted password', user_id, 'deleted password'),
+                         self.cursor.execute.call_args_list[1].args[1])
+        self.conn.rollback.assert_called_once_with()
+        self.conn.commit.assert_called_once_with()
+        self.mock_delete_avatar.assert_called_once_with(user_id)
+
+    def test_propagatesNonDuplicateError_withoutRemovingAvatar(self, mock_get, mock_read):
+        mock_get.return_value = make_user(user_id=7)
+        mock_read.side_effect = [[('hashed-password',)], []]
+        error = IntegrityError('Foreign key error')
+        error.errno = 1452
+        self.cursor.execute.side_effect = error
+
+        with self.assertRaises(IntegrityError):
+            users_service.admin_delete_user(make_user(role='admin'), 7)
+
+        self.conn.rollback.assert_called_once_with()
+        self.conn.commit.assert_not_called()
+        self.mock_delete_avatar.assert_not_called()
+
+    def test_returnsDeleteFailed_whenNoUniqueAnonymizedIdentifierIsAvailable(self, mock_get, mock_read):
+        mock_get.return_value = make_user(user_id=7)
+        mock_read.side_effect = [[('hashed-password',)]] + [[(9,)]] * 1000
+
+        self.assertEqual((False, 'delete_failed'), users_service.admin_delete_user(make_user(role='admin'), 7))
+
+        self.assertEqual(1001, mock_read.call_count)
+        self.mock_connection.assert_not_called()
+        self.mock_delete_avatar.assert_not_called()
 
     def test_returnsNotAdmin_whenUserIsModerator(self, mock_get, mock_read):
         moderator = make_user(role='moderator')

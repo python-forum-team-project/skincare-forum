@@ -418,8 +418,7 @@ def admin_user_activity(request: Request, user_id: int):
     last_active_at = get_last_active_times([user_id]).get(user_id)
 
     return templates.TemplateResponse(request=request, name='admin_user_activity.html', headers={'Cache-Control': 'no-store'},
-                                      context={'current_user': current_user, 'user': user, 'topics': topics, 'replies': replies,
-                                               'online_user_ids': online_user_ids, 'last_active_at': last_active_at})
+                                      context={'current_user': current_user, 'user': user, 'topics': topics, 'replies': replies,'online_user_ids': online_user_ids, 'last_active_at': last_active_at})
 
 
 @web_user_router.post('/admin/users/{user_id}/delete')

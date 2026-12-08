@@ -78,6 +78,21 @@ class DeleteTopic_Should(unittest.TestCase):
 
 
 
+class TopicResponseModels_Should(unittest.TestCase):
+
+    @patch('services.topics_service.read_query')
+    def test_mapsTopicAndReplies_fromDatabaseRows(self, mock_read):
+        mock_read.side_effect = [[TOPIC_MODEL_ROW], [], [TOPIC_ROW], [REPLY_ROW_1, REPLY_ROW_2]]
+
+        topic = topics_service.get_topic_by_id(1, None)
+
+        self.assertEqual(TOPIC_ROW[:4], (topic.id, topic.author, topic.title, topic.content))
+        self.assertEqual(TOPIC_ROW[5:7], (topic.is_locked, topic.is_private))
+        self.assertEqual([REPLY_ROW_1[0], REPLY_ROW_2[0]], [reply.reply_id for reply in topic.replies])
+        self.assertEqual(REPLY_ROW_1[-1], topic.replies[0].author)
+        self.assertEqual(REPLY_ROW_1[3], topic.replies[0].content)
+
+
 @patch('services.topics_service.TopicResponse')
 @patch('services.topics_service.TopicReply')
 @patch('services.topics_service.read_query')

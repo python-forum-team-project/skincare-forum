@@ -25,6 +25,21 @@ def make_request():
 @patch('routers.web.web_user_routers.templates.TemplateResponse')
 class WebRegister_Should(unittest.TestCase):
 
+    @patch('routers.web.web_user_routers.get_pending_registration', return_value=None)
+    @patch('routers.web.web_user_routers.create_pending_registration', return_value=(True, None))
+    def test_clearsStalePendingRegistration_whenNewRecordIsUnavailable(self, mock_register, mock_pending, mock_template):
+        request = make_request()
+        request.session['pending_registration'] = {'id': 7, 'email': 'old@example.com'}
+        request.session['check_email_message'] = 'Old message'
+
+        response = web_user_routers.register_user(request, 'Test', 'User', 'test@example.com',
+                                                 'test_user', 'password123', 'test-csrf')
+
+        self.assertEqual('/check-email', response.headers['location'])
+        self.assertNotIn('pending_registration', request.session)
+        self.assertNotIn('check_email_message', request.session)
+        mock_pending.assert_called_once_with('test@example.com')
+
     def test_loadsRegistrationPage(self, mock_template):
         request = make_request()
         request.session['error_message'] = 'Registration failed.'
@@ -1246,6 +1261,18 @@ class WebAdmin_Should(unittest.TestCase):
         user_patch = patch('routers.web.web_user_routers.get_web_current_user', return_value=self.admin)
         self.mock_user = user_patch.start()
         self.addCleanup(user_patch.stop)
+
+    @patch('routers.web.web_user_routers.templates.TemplateResponse')
+    @patch('routers.web.web_user_routers.get_last_active_times', return_value={})
+    @patch('routers.web.web_user_routers.get_online_user_ids', return_value=set())
+    @patch('routers.web.web_user_routers.admin_search_users', return_value=None)
+    def test_usesEmptyActivityLookups_whenSearchReturnsNoResult(self, mock_search, mock_online, mock_active, mock_template):
+        web_user_routers.admin_search(self.request, '', 20, 0)
+
+        mock_online.assert_called_once_with([])
+        mock_active.assert_called_once_with([])
+        self.assertEqual(set(), mock_template.call_args.kwargs['context']['online_user_ids'])
+        self.assertEqual({}, mock_template.call_args.kwargs['context']['last_active_times'])
 
     @patch('routers.web.web_user_routers.admin_search_users')
     def test_redirectsGuest_toLogin(self, mock_search):

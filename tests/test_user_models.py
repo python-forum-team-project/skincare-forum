@@ -52,6 +52,16 @@ class UserProfile_Should(unittest.TestCase):
 
 class UserCreate_Should(unittest.TestCase):
 
+    def test_rejectsNonStringFirstName(self):
+        data = registration_data()
+        data['first_name'] = 123
+
+        with self.assertRaises(ValidationError) as error:
+            UserCreate(**data)
+
+        self.assertEqual(('first_name',), error.exception.errors()[0]['loc'])
+        self.assertEqual('string_type', error.exception.errors()[0]['type'])
+
     def test_stripsSpaces_fromNamesAndUsername(self):
         data = registration_data()
         data.update(first_name=' Test ', last_name=' User ', username=' test_user ')
@@ -152,6 +162,13 @@ class UserUpdate_Should(unittest.TestCase):
 
 
 class LoginData_Should(unittest.TestCase):
+
+    def test_rejectsNonStringUsername(self):
+        with self.assertRaises(ValidationError) as error:
+            LoginData.model_validate({'username': 123, 'password': 'password123'})
+
+        self.assertEqual(('username',), error.exception.errors()[0]['loc'])
+        self.assertEqual('string_type', error.exception.errors()[0]['type'])
 
     def test_stripsUsername_butPreservesPassword(self):
         data = LoginData(username=' test_user ', password=' password123 ')

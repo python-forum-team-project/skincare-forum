@@ -12,6 +12,11 @@ ROW = (1, 10, 5, 'Nice topic', NOW)  # reply_id, topic_id, author_id, content, c
 
 class RepliesServiceShould(unittest.TestCase):
 
+    @patch('services.replies_service.read_query', return_value=[(3,)])
+    def test_countsReplies(self, mock_read):
+        self.assertEqual(3, replies_service.get_replies_count())
+        mock_read.assert_called_once_with('SELECT COUNT(*) FROM replies')
+
     @patch('services.replies_service.read_query')
     def test_getAdminRepliesByAuthor_returnsNewestRepliesWithTopicTitles(self, mock_read):
         mock_read.return_value = [(*ROW, 'Related topic')]

@@ -21,6 +21,65 @@ TOKEN_HASH = sha256(TOKEN.encode()).hexdigest()
 @patch('services.users_service._get_connection')
 class PasswordResetService_Should(unittest.TestCase):
 
+    @patch('services.users_service.delete_expired_password_reset_tokens')
+    @patch('services.users_service.send_password_reset_email')
+    def test_rollsBackAndDoesNotSend_whenTokenWriteFails(self, mock_send, mock_cleanup, mock_conn):
+        conn = mock_conn.return_value.__enter__.return_value
+        cursor = conn.cursor.return_value
+        cursor.fetchone.side_effect = [(4, 'Test', 'test@example.com'), None]
+        cursor.execute.side_effect = [None, None, None, RuntimeError('Token write failed')]
+
+        with self.assertRaises(RuntimeError):
+            users_service.forgot_password(ForgotPassword(email='test@example.com'))
+
+        conn.rollback.assert_called_once_with()
+        conn.commit.assert_not_called()
+        mock_send.assert_not_called()
+
+    @patch('services.users_service.send_password_reset_notification')
+    @patch('services.users_service.read_query', return_value=[])
+    def test_rejectsMismatchAndMissingToken_beforeOpeningTransaction(self, mock_read, mock_notify, mock_conn):
+        data = ResetPassword(token=TOKEN, new_password='new-password', confirm_password='other-password')
+
+        self.assertEqual((False, 'passwords_do_not_match'), users_service.reset_password(data))
+        mock_read.assert_not_called()
+        data.confirm_password = data.new_password
+        self.assertEqual((False, 'invalid_token'), users_service.reset_password(data))
+
+        self.assertEqual((TOKEN_HASH,), mock_read.call_args.args[1])
+        mock_conn.assert_not_called()
+        mock_notify.assert_not_called()
+
+    @patch('services.users_service.send_password_reset_notification')
+    @patch('services.users_service.read_query', return_value=[(4,)])
+    def test_rollsBack_whenUserIsUnavailableDuringReset(self, mock_read, mock_notify, mock_conn):
+        conn = mock_conn.return_value.__enter__.return_value
+        cursor = conn.cursor.return_value
+        cursor.fetchone.return_value = None
+        data = ResetPassword(token=TOKEN, new_password='new-password', confirm_password='new-password')
+
+        self.assertEqual((False, 'invalid_token'), users_service.reset_password(data))
+
+        cursor.execute.assert_called_once()
+        conn.rollback.assert_called_once_with()
+        conn.commit.assert_not_called()
+        mock_notify.assert_not_called()
+
+    @patch('services.users_service.read_query', return_value=[(4,)])
+    @patch('services.users_service.hash_password', return_value='new-hash')
+    @patch('services.users_service.send_password_reset_notification', return_value=True)
+    def test_returnsSuccess_whenNotificationIsSent(self, mock_notify, mock_hash, mock_read, mock_conn):
+        conn = mock_conn.return_value.__enter__.return_value
+        cursor = conn.cursor.return_value
+        cursor.fetchone.return_value = ('Test', 'test@example.com')
+        cursor.rowcount = 1
+        data = ResetPassword(token=TOKEN, new_password='new-password', confirm_password='new-password')
+
+        self.assertEqual((True, None), users_service.reset_password(data))
+
+        conn.commit.assert_called_once_with()
+        mock_notify.assert_called_once_with('Test', 'test@example.com')
+
     @patch('services.users_service.send_password_reset_email', return_value=False)
     @patch('services.users_service.token_urlsafe', return_value=TOKEN)
     @patch('services.users_service.update_query')
@@ -143,6 +202,25 @@ class PasswordResetService_Should(unittest.TestCase):
         mock_notify.assert_not_called()
 
 
+class ResetTokenValidity_Should(unittest.TestCase):
+
+    @patch('services.users_service.read_query')
+    def test_rejectsMalformedToken_beforeQueryingDatabase(self, mock_read):
+        self.assertFalse(users_service.is_password_reset_token_valid('short'))
+        mock_read.assert_not_called()
+
+    @patch('services.users_service.read_query', side_effect=[[(1,)], []])
+    def test_checksHashExpirationAndAccountEligibility(self, mock_read):
+        self.assertTrue(users_service.is_password_reset_token_valid(TOKEN))
+        self.assertFalse(users_service.is_password_reset_token_valid(TOKEN))
+
+        for call in mock_read.call_args_list:
+            sql, params = call.args
+            self.assertEqual((TOKEN_HASH, 'deleted password'), params)
+            self.assertIn('p.expires_at > UTC_TIMESTAMP()', sql)
+            self.assertIn('u.is_blocked = FALSE AND u.is_email_verified = TRUE', sql)
+
+
 class PasswordResetEmail_Should(unittest.TestCase):
 
     @patch('services.users_service.send_email', return_value=True)
@@ -255,6 +333,7 @@ class PasswordResetRoutes_Should(unittest.IsolatedAsyncioTestCase):
             ((True, None), 200, b'successfully reset'),
             ((False, 'passwords_do_not_match'), 400, b'Passwords do not match'),
             ((False, 'invalid_token'), 400, b'Invalid, expired or already used'),
+            ((False, 'unexpected_error'), 500, b'Password reset failed.'),
         ):
             with self.subTest(result=result):
                 mock_reset.return_value = result
@@ -333,6 +412,44 @@ class PasswordResetRoutes_Should(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(403, status)
         mock_reset.assert_not_called()
         self.assert_recovery_headers(headers)
+
+    @patch('routers.web.web_user_routers.forgot_password')
+    async def test_webForgotPasswordRejectsBadCsrf(self, mock_forgot):
+        status, headers, _ = await self.request(web_user_routers.web_user_router, '/forgot-password', 'POST',
+                                                b'email=test%40example.com&csrf_token=wrong',
+                                                session={'csrf_token': 'test-csrf'},
+                                                content_type=b'application/x-www-form-urlencoded')
+        self.assertEqual(403, status)
+        self.assert_recovery_headers(headers)
+        mock_forgot.assert_not_called()
+
+    @patch('routers.web.web_user_routers.reset_password')
+    @patch('routers.web.web_user_routers.is_password_reset_token_valid', side_effect=[False, True])
+    async def test_webResetRedirects_whenTokenExpiresBeforeOrDuringSubmission(self, mock_valid, mock_reset):
+        mock_reset.return_value = (False, 'invalid_token')
+        form = f'token={TOKEN}&new_password=new-password&confirm_password=new-password&csrf_token=test-csrf'.encode()
+
+        for service_calls in (0, 1):
+            with self.subTest(service_calls=service_calls):
+                session = {'csrf_token': 'test-csrf'}
+                status, headers, _ = await self.request(web_user_routers.web_user_router, '/reset-password', 'POST', form,
+                                                        session=session, content_type=b'application/x-www-form-urlencoded')
+                self.assertEqual(303, status)
+                self.assertEqual(b'/forgot-password', headers[b'location'])
+                self.assert_recovery_headers(headers)
+                self.assertIn('Invalid, expired or already used', session['password_reset_error'])
+                self.assertEqual(service_calls, mock_reset.call_count)
+
+    @patch('routers.web.web_user_routers.reset_password', return_value=(False, 'unexpected_error'))
+    @patch('routers.web.web_user_routers.is_password_reset_token_valid', return_value=True)
+    async def test_webResetReturnsGenericError_whenServiceFailsUnexpectedly(self, mock_valid, mock_reset):
+        form = f'token={TOKEN}&new_password=new-password&confirm_password=new-password&csrf_token=test-csrf'.encode()
+        status, _, body = await self.request(web_user_routers.web_user_router, '/reset-password', 'POST', form,
+                                             session={'csrf_token': 'test-csrf'},
+                                             content_type=b'application/x-www-form-urlencoded')
+
+        self.assertEqual(500, status)
+        self.assertEqual(b'{"detail":"Password reset failed."}', body)
 
     @patch('routers.web.web_user_routers.reset_password')
     async def test_webMissingFormFieldsKeepSubmittedSecretsOutOfResponse(self, mock_reset):
