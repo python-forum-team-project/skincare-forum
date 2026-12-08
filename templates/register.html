@@ -6,13 +6,14 @@
     <link href="{{ url_for('static', path='/css/styles.css') }}"
           type="text/css" rel="stylesheet">
 
-    {% from 'macros.html' import load_header, load_footer %}
+    {% from 'macros.html' import load_header, load_footer, load_favicon %}
+    {{ load_favicon() }}
     <title>SkinCare® Forum - Register</title>
 </head>
 <body>
     {{ load_header(current_user, csrf_token) }}
 
-    <main>
+    <main class="auth-page">
         <h1>Register</h1>
         <p class="page-description">Join our community and share your skincare experience.</p>
         <p class="page-description">We will send you a verification email after you submit this form.

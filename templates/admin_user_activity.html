@@ -4,7 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link href="{{ url_for('static', path='/css/styles.css') }}" type="text/css" rel="stylesheet">
-    {% from 'macros.html' import load_header, load_footer %}
+    {% from 'macros.html' import load_header, load_footer, load_favicon %}
+    {{ load_favicon() }}
     <title>SkinCare Forum - User Activity</title>
 </head>
 <body>
@@ -18,7 +19,7 @@
             {% if user.avatar_url %}
                 <img class="profile-avatar" src="{{ user.avatar_url }}" alt="Profile photo">
             {% else %}
-                <span class="profile-avatar profile-avatar-fallback" aria-hidden="true">{{ user.first_name[:1] }}{{ user.last_name[:1] }}</span>
+                <img class="profile-avatar profile-avatar-fallback" src="/static/images/default-avatar.png" alt="Default profile picture">
             {% endif %}
             <div>
                 <p><strong>{{ user.first_name }} {{ user.last_name }}</strong></p>

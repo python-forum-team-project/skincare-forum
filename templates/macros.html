@@ -1,6 +1,12 @@
+    {% macro load_favicon() %}
+    <link rel="icon" type="image/png" href="/static/images/favicon.png">
+    {% endmacro %}
+
     {% macro load_header(user=None, csrf_token=None) %}
     <header>
-        <h2>SkinCare® Forum</h2>
+        <a href="/" class="site-brand">
+            <img src="/static/images/skincare-forum-logo.png" width="900" height="300" alt="SkinCare Forum">
+        </a>
         <p class="header-description">Skincare routines, questions and shared experiences.</p>
 
         <div class="main-nav">

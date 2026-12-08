@@ -11,24 +11,32 @@ body {
     font-size: 16px;
     line-height: 1.6;
     color: #34333b;
-    background-color: #faf7f4;
+    background-color: #f8f6f3;
 }
 
 header {
-    padding: 24px 16px 18px;
+    padding: 8px 20px 14px;
     text-align: center;
     background-color: #eee6f2;
     border-bottom: 1px solid #d7cadd;
 }
 
-header h2 {
-    margin: 0;
-    color: #59436b;
-    font-size: 28px;
+.site-brand {
+    display: block;
+    width: 300px;
+    max-width: 100%;
+    margin: 0 auto;
+}
+
+.site-brand img {
+    display: block;
+    width: 100%;
+    height: auto;
 }
 
 .header-description {
-    margin: 4px 0 18px;
+    margin: -12px 0 12px;
+    font-size: 15px;
     color: #62566a;
 }
 
@@ -54,6 +62,7 @@ header h2 {
     color: #59436b;
     text-decoration: none;
     cursor: pointer;
+    font-weight: 600;
 }
 
 .nav-item:hover {
@@ -65,7 +74,7 @@ main {
     width: 100%;
     max-width: 1000px;
     margin: 0 auto;
-    padding: 32px 20px 48px;
+    padding: 36px 24px 52px;
     flex: 1;
 }
 
@@ -75,13 +84,15 @@ h1, h2 {
 }
 
 h1 {
-    margin: 8px 0 12px;
-    font-size: 30px;
+    margin: 0 0 10px;
+    font-size: 34px;
+    letter-spacing: -0.02em;
     color: #59436b;
 }
 
 h2 {
-    font-size: 22px;
+    margin: 0 0 14px;
+    font-size: 21px;
 }
 
 a {
@@ -99,35 +110,43 @@ a:hover {
     color: #655f69;
 }
 
+.home-page > .page-description, .auth-page > .page-description {
+    max-width: 42rem;
+    margin: 8px auto;
+}
+
 .forum-image {
     display: block;
     width: 100%;
-    max-width: 760px;
     height: auto;
-    margin: 28px auto;
+    margin: 20px auto 26px;
     border: 1px solid #e0d6df;
-    border-radius: 8px;
+    border-radius: 10px;
 }
 
 .grid-container-index {
     display: grid;
-    grid-template-columns: repeat(5, 1fr);
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 16px;
     margin-top: 20px;
 }
 
 .grid-item-index {
-    padding: 20px 12px;
+    display: grid;
+    grid-template-rows: 1fr auto;
+    gap: 6px;
+    padding: 16px 12px;
     text-align: center;
     background-color: #ffffff;
     border: 1px solid #e0d6df;
-    border-radius: 8px;
+    border-radius: 10px;
 }
 
 .grid-item-index h2 {
-    margin: 0 0 8px;
-    font-size: 16px;
-    font-weight: normal;
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+    color: #655f69;
 }
 
 .stat-number {
@@ -135,6 +154,8 @@ a:hover {
     color: #3d6457;
     font-size: 30px;
     font-weight: bold;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.15;
 }
 
 .grid-form-container {
@@ -143,7 +164,15 @@ a:hover {
     padding: 28px;
     background-color: #ffffff;
     border: 1px solid #e0d6df;
-    border-radius: 8px;
+    border-radius: 10px;
+}
+
+.auth-page .grid-form-container {
+    box-shadow: 0 2px 8px #59436b0d;
+}
+
+.auth-page .grid-form-container .error {
+    margin-top: 0;
 }
 
 .grid-container-lr {
@@ -163,13 +192,14 @@ a:hover {
     display: block;
     margin-bottom: 5px;
     font-weight: bold;
+    font-size: 14px;
 }
 
 .grid-container-lr input, .grid-container-lr textarea, .grid-container-lr select {
     width: 100%;
-    padding: 11px 12px;
+    padding: 9px 12px;
     border: 1px solid #bcb4c1;
-    border-radius: 5px;
+    border-radius: 6px;
     background-color: #ffffff;
     font: inherit;
     color: #34333b;
@@ -181,11 +211,12 @@ a:hover {
 
 .grid-container-lr button, .button-link {
     display: inline-block;
-    padding: 11px 20px;
+    padding: 9px 16px;
     border: 1px solid #59436b;
-    border-radius: 5px;
+    border-radius: 6px;
     background-color: #59436b;
     font: inherit;
+    font-weight: 600;
     color: #ffffff;
     text-align: center;
     text-decoration: none;
@@ -266,7 +297,7 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
     gap: 24px;
     padding: 24px;
     border: 1px solid #e0d6df;
-    border-radius: 8px;
+    border-radius: 10px;
     background-color: #ffffff;
 }
 
@@ -275,7 +306,7 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
 }
 
 .profile-details h1 {
-    margin: 0;
+    margin: 0 0 4px;
 }
 
 .profile-details p {
@@ -292,13 +323,8 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
 }
 
 .profile-avatar-fallback {
-    display: grid;
-    place-items: center;
     background-color: #eee6f2;
-    color: #59436b;
-    font-size: 32px;
-    font-weight: bold;
-    text-transform: uppercase;
+    object-fit: contain;
 }
 
 .profile-actions, .profile-photo-actions {
@@ -335,7 +361,7 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
 .profile-setting {
     padding: 12px 16px;
     border: 1px solid #e0d6df;
-    border-radius: 8px;
+    border-radius: 10px;
     background-color: #ffffff;
 }
 
@@ -347,6 +373,11 @@ input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-
     color: #59436b;
     font-weight: bold;
     cursor: pointer;
+}
+
+.profile-setting summary:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
 }
 
 .profile-setting summary:focus-visible {
@@ -471,9 +502,10 @@ main.admin-panel {
 }
 
 .admin-table caption {
-    padding: 12px;
+    padding: 12px 14px;
     text-align: left;
     color: #655f69;
+    font-size: 14px;
 }
 
 .admin-table th, .admin-table td {
@@ -485,10 +517,20 @@ main.admin-panel {
     background-color: #eee6f2;
     color: #59436b;
     white-space: nowrap;
+    font-size: 14px;
 }
 
 .admin-table td {
     overflow-wrap: anywhere;
+    vertical-align: top;
+}
+
+.admin-table tbody tr:nth-child(even) {
+    background-color: #faf8fb;
+}
+
+.admin-table tbody tr:hover, .admin-table tbody tr:focus-within {
+    background-color: #f2edf5;
 }
 
 .admin-table .admin-name {
@@ -510,7 +552,7 @@ main.admin-panel {
 
 .admin-actions form {
     display: inline-block;
-    margin: 0;
+    margin: 0 4px 4px 0;
 }
 
 .admin-actions .admin-role {
@@ -591,6 +633,7 @@ main.admin-panel {
 .admin-table button {
     padding: 6px 10px;
     white-space: nowrap;
+    font-size: 14px;
 }
 
 .status-active {
@@ -616,15 +659,23 @@ main.admin-panel {
     margin: 16px 0;
     padding: 24px;
     border: 1px solid #e0d6df;
-    border-radius: 8px;
+    border-radius: 10px;
     background-color: #ffffff;
     overflow-wrap: anywhere;
 }
 
 .topic-card h2, .reply-card h3 {
-    margin: 0 0 12px;
+    margin: 0 0 6px;
     text-align: left;
     color: #59436b;
+}
+
+.topic-card h2 a, .topic-item h3 a {
+    text-decoration: none;
+}
+
+.topic-card h2 a:hover, .topic-item h3 a:hover {
+    text-decoration: underline;
 }
 
 .post-info {
@@ -678,8 +729,12 @@ main.admin-panel {
     }
 
     .grid-container-index {
-        grid-template-columns: repeat(2, 1fr);
+        grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 12px;
+    }
+
+    .grid-item-index:last-child {
+        grid-column: 1 / -1;
     }
 
     .grid-form-container, .profile-details, .topic-card, .reply-card {
@@ -698,6 +753,10 @@ main.admin-panel {
     .nav-item {
         padding: 8px 12px;
     }
+
+    .topic-filters .button-link {
+        width: 100%;
+    }
 }
 
 .home-topics-container {
@@ -711,7 +770,7 @@ main.admin-panel {
     padding: 20px;
     background-color: #ffffff;
     border: 1px solid #e0d6df;
-    border-radius: 8px;
+    border-radius: 10px;
     overflow-wrap: anywhere;
 }
 
@@ -726,6 +785,7 @@ main.admin-panel {
 }
 
 .topic-item:last-child {
+    padding-bottom: 0;
     border-bottom: 0;
 }
 
@@ -757,6 +817,7 @@ main.admin-panel {
     background-color: #ffffff;
     border: 1px solid #e0d6df;
     border-radius: 8px;
+    margin-top: 16px;
 }
 
 .topic-filters fieldset {
@@ -774,10 +835,10 @@ main.admin-panel {
 
 .topic-filters input, .topic-filters select {
     width: 100%;
-    height: 48px;
-    padding: 11px 12px;
+    min-height: 46px;
+    padding: 9px 12px;
     border: 1px solid #bcb4c1;
-    border-radius: 5px;
+    border-radius: 6px;
     background-color: #ffffff;
     font: inherit;
     color: #34333b;
@@ -785,17 +846,19 @@ main.admin-panel {
 
 .topic-badges {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
     margin: 10px 0 0;
 }
 
 .badge {
-    padding: 2px 10px;
+    padding: 2px 9px;
     border-radius: 999px;
     background-color: #eee6f2;
     color: #59436b;
     font-size: 13px;
     font-weight: bold;
+    white-space: nowrap;
 }
 
 .badge-locked {
@@ -820,6 +883,7 @@ main.admin-panel {
 
 .pagination {
     display: flex;
+    flex-wrap: wrap;
     justify-content: center;
     align-items: center;
     gap: 16px;
@@ -830,6 +894,7 @@ main.admin-panel {
 
 .breadcrumb {
     margin: 0 0 12px;
+    font-size: 14px;
 }
 
 .topic-main h1 {
@@ -838,8 +903,11 @@ main.admin-panel {
 }
 
 .topic-main .post-content {
-    margin: 20px 0 0;
+    margin: 16px 0 0;
+    padding-top: 16px;
+    border-top: 1px solid #e0d6df;
     font-size: 17px;
+    line-height: 1.7;
 }
 
 .replies-list h2 {

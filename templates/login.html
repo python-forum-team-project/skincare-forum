@@ -4,13 +4,14 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link href="../static/css/styles.css" type="text/css" rel="stylesheet">
-    {% from 'macros.html' import load_header, load_footer %}
+    {% from 'macros.html' import load_header, load_footer, load_favicon %}
+    {{ load_favicon() }}
     <title>SkinCare® Forum - Login</title>
 </head>
 <body>
     {{ load_header(current_user, csrf_token) }}
 
-    <main>
+    <main class="auth-page">
         <h1>Welcome back</h1>
         <p class="page-description">Log in to your SkinCare Forum account.</p>
         {% if message %}

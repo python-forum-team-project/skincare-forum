@@ -7,7 +7,8 @@
     <link href="{{ url_for('static', path='/css/styles.css') }}"
           type="text/css" rel="stylesheet">
 
-    {% from 'macros.html' import load_header, load_footer %}
+    {% from 'macros.html' import load_header, load_footer, load_favicon %}
+    {{ load_favicon() }}
 
     <title>SkinCare® Forum</title>
 </head>
@@ -24,12 +25,12 @@
         {% endif %}
     {% endif %}
 
-    <main>
+    <main class="home-page">
         <h1>Welcome to SkinCare® Forum!</h1>
         <p class="page-description">Share your skincare experience with our community.<br>Talk about daily routines, favourite products and caring for your skin.</p>
 
-        <img class="forum-image" src="{{ url_for('static', path='/images/skincare_forum.jpg') }}"
-             alt="SkinCare Forum team project with skincare products and community illustrations">
+        <img class="forum-image" src="{{ url_for('static', path='/images/home-hero.webp') }}"
+             width="2172" height="724" alt="Skincare products and a tablet">
 
         <h2>Our community</h2>
 

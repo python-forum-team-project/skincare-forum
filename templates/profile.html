@@ -4,7 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link href="../static/css/styles.css" type="text/css" rel="stylesheet">
-    {% from 'macros.html' import load_header, load_footer, user_form %}
+    {% from 'macros.html' import load_header, load_footer, user_form, load_favicon %}
+    {{ load_favicon() }}
     <title>SkinCare® Forum - Profile</title>
 </head>
 <body>
@@ -22,7 +23,7 @@
             {% if profile.avatar_url %}
                 <img class="profile-avatar" src="{{ profile.avatar_url }}" alt="Profile photo">
             {% elif profile %}
-                <span class="profile-avatar profile-avatar-fallback" aria-hidden="true">{{ profile.first_name[:1] }}{{ profile.last_name[:1] }}</span>
+                <img class="profile-avatar profile-avatar-fallback" src="/static/images/default-avatar.png" alt="Default profile picture">
             {% endif %}
 
             <div>
