@@ -149,7 +149,7 @@ To measure the service layer separately:
 
 GitHub Actions checks overall branch-enabled coverage. The commands above check the assignment's 80% requirement for the service layer separately. Unit tests use mocks for database queries, SMTP, Cloudinary, and Groq. They do not require a Groq API key. Use a development database and real service settings to check the full registration and avatar flows.
 
-The latest full run executed 717 tests. Of those, 716 passed and one failed, with 100% overall branch-enabled coverage. The failing test, `WebTopicSummary_Should.test_doesNotGenerateSummary_whenViewingTopic`, still expects the summary heading to be hidden before generation. The heading now appears on the initial card for eligible users. A separate mocked check confirmed that opening the page makes no AI request.
+The latest full run passed all 717 tests with 100% overall branch-enabled coverage.
 
 ## Database diagram
 

@@ -580,7 +580,8 @@ class WebTopicSummary_Should(unittest.TestCase):
 
         self.assertEqual(200, response.status_code)
         self.assertIsNone(response.context['ai_summary'])
-        self.assertNotIn('AI Discussion Summary', response.text)
+        self.assertIn('AI Discussion Summary', response.text)
+        self.assertNotIn('class="topic-summary-text"', response.text)
         mock_summary.assert_not_called()
         self.mock_groq.assert_not_called()
 
