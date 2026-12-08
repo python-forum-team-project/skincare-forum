@@ -4,6 +4,7 @@ from data.models.topics import TopicCreate, TopicUpdate, TopicLock, TopicListIte
 from data.models.user import User
 from common import errors, auth
 from typing import Literal
+from services.ai_service import summarize_topic
 
 topics_router = APIRouter(prefix='/topics', tags=['Topics'])
 
@@ -168,3 +169,46 @@ def remove_topic_member(topic_id: int, member_id: int, user: User = Depends(auth
     if result == errors.NOT_A_MEMBER:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
                             detail=f'User with ID: ({member_id}) is not a member of this topic')
+
+
+@topics_router.post('/{topic_id}/summary', status_code=status.HTTP_200_OK)
+def summarize_topic_endpoint(topic_id: int, user: User = Depends(auth.get_current_user)):
+    summary, error = summarize_topic(topic_id, user)
+
+    if error == errors.AI_ACCESS_DENIED:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                            detail=errors.AI_ACCESS_DENIED)
+
+    if error == errors.TOPIC_NOT_FOUND:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                            detail=f'Topic with ID: ({topic_id}) was not found!')
+
+    if error == errors.AI_PRIVATE_TOPIC:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                            detail=errors.AI_PRIVATE_TOPIC)
+
+    if error == errors.AI_NOT_ENOUGH_REPLIES:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
+                            detail=errors.AI_NOT_ENOUGH_REPLIES)
+
+    if error == errors.AI_EMPTY_DISCUSSION:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
+                            detail=errors.AI_EMPTY_DISCUSSION)
+
+    if error == errors.AI_DISCUSSION_TOO_LONG:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
+                            detail=errors.AI_DISCUSSION_TOO_LONG)
+
+    if error == errors.AI_RATE_LIMIT_REACHED:
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                            detail=errors.AI_RATE_LIMIT_REACHED)
+
+    if error == errors.AI_UNAVAILABLE:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                            detail=errors.AI_UNAVAILABLE)
+
+    if error is not None or summary is None:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY,
+                            detail=errors.AI_SUMMARY_FAILED)
+
+    return {'summary': summary}

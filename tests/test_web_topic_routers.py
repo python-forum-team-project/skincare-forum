@@ -1,13 +1,17 @@
+import re
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 with patch.dict('os.environ', {'JWT_SECRET': 'test-secret'}):
     from routers.web import web_topic_routers
-from data.models.user import User
+from data.models.user import Role, User
 from common import errors
-from data.models.topics import TopicResponse
+from data.models.topics import TopicReply, TopicResponse
 from datetime import datetime
-from fastapi import HTTPException
+from fastapi import FastAPI, HTTPException
+from fastapi.staticfiles import StaticFiles
+from fastapi.testclient import TestClient
+from starlette.middleware.sessions import SessionMiddleware
 
 
 def make_user(user_id=4, role='user', is_blocked=False):
@@ -107,6 +111,7 @@ class WebTopicPage_Should(unittest.TestCase):
         mock_perms.assert_called_once_with(5, None)
         mock_template.assert_called_once_with(request=request, name='topic.html',
                                               context={'current_user': None, 'topic': topic, 'message': None,
+                                                       'ai_summary': None,
                                                        'can_edit_topic': True, 'can_reply': False})
 
     def test_passesLoggedInUser_toServices(self, mock_user, mock_get, mock_perms, mock_template):
@@ -477,3 +482,213 @@ class WebTopicActions_Should(unittest.TestCase):
                 self.assertEqual(303, response.status_code)
                 self.assertEqual(location, response.headers['location'])
                 self.assertEqual(message, request.session['message'])
+
+
+class WebTopicSummary_Should(unittest.TestCase):
+
+    def setUp(self):
+        app = FastAPI()
+        app.mount('/static', StaticFiles(directory='static'), name='static')
+        app.include_router(web_topic_routers.web_topic_router)
+        self.client = TestClient(SessionMiddleware(app, secret_key='test-topic-summary-session-key'),
+                                 follow_redirects=False)
+        self.addCleanup(self.client.close)
+        self.client.cookies.set('access_token', 'test-access-token')
+        self.topic_url = '/forum/topics/42'
+        self.summary_url = f'{self.topic_url}/summary'
+        self.user = make_user()
+        self.topic = make_topic_response()
+        self.topic.replies = [
+            TopicReply(reply_id=i, topic_id=42, author_id=self.user.user_id, author=self.user.username,
+                       content=f'Fictional reply {i}', created_at=self.topic.created_at) for i in (1, 2)
+        ]
+        self.enterContext(patch('common.auth.get_session_from_token', return_value=(4, 'test-session')))
+        self.mock_user = self.enterContext(patch('common.auth.get_user_by_id', return_value=self.user))
+        self.enterContext(patch('common.auth.is_session_valid', return_value=True))
+        self.enterContext(patch('common.auth.update_last_seen'))
+        self.mock_display_topic = self.enterContext(patch('routers.web.web_topic_routers.get_topic_by_id',
+                                                          return_value=self.topic))
+        self.mock_permissions = self.enterContext(patch('routers.web.web_topic_routers.get_topic_permissions',
+                                                        return_value={}))
+        self.mock_prepared_topic = self.enterContext(patch('services.ai_service.get_topic_by_id',
+                                                           return_value=self.topic))
+        self.enterContext(patch('services.ai_service.GROQ_API_KEY', 'test-api-key'))
+        self.mock_groq = self.enterContext(patch('services.ai_service.Groq'))
+        self.complete = self.mock_groq.return_value.__enter__.return_value.chat.completions.create
+        self.summary = 'Test summary with <em>text</em> & <script>alert(1)</script>.'
+        self.complete.return_value = Mock(choices=[Mock(finish_reason='stop', message=Mock(content=self.summary))])
+
+    def test_rendersSummaryFormAndEscapedResult_forAllAuthenticatedRoles(self):
+        self.mock_permissions.return_value = {'can_edit_topic': True, 'can_delete_topic': True, 'can_lock_topic': True,
+                                              'can_change_privacy': True, 'can_reply': True}
+        for role in (Role.USER, Role.MODERATOR, Role.ADMIN, Role.OWNER):
+            with self.subTest(role=role):
+                self.mock_user.return_value = make_user(role=role)
+                page = self.client.get(self.topic_url)
+                self.assertEqual(200, page.status_code)
+                csrf = page.context['csrf_token']
+                form = re.search(rf'<form action="{self.summary_url}" method="post"[^>]*>(.*?)</form>',
+                                 page.text, re.DOTALL)
+                self.assertIsNotNone(form)
+                self.assertIn(f'<input type="hidden" name="csrf_token" value="{csrf}">', form[1])
+                self.assertIn('type="submit">Summarize Discussion</button>', form[1])
+
+                response = self.client.post(self.summary_url, data={'csrf_token': csrf})
+
+                self.assertEqual(200, response.status_code)
+                self.assertEqual('topic.html', response.template.name)
+                self.assertEqual(self.summary, response.context['ai_summary'])
+                self.assertEqual(self.mock_user.return_value, response.context['current_user'])
+                self.assertEqual(self.topic, response.context['topic'])
+                self.assertIn('AI-generated summary of community opinions. Not medical advice.', response.text)
+                self.assertIn('Test summary with &lt;em&gt;text&lt;/em&gt; &amp; '
+                              '&lt;script&gt;alert(1)&lt;/script&gt;.', response.text)
+                self.assertNotIn('<script>alert(1)</script>', response.text)
+                self.assertNotIn('<em>text</em>', response.text)
+                self.assertLess(response.text.index(self.topic.content), response.text.index('AI Discussion Summary'))
+                self.assertLess(response.text.index('AI Discussion Summary'), response.text.index('Fictional reply 1'))
+                self.assertIn('Fictional reply 2', response.text)
+                for action in ('edit', 'delete', 'lock', 'privacy', 'replies/create', 'replies/1/edit', 'replies/1/delete'):
+                    self.assertIn(f'="{self.topic_url}/{action}"', response.text)
+                self.complete.assert_called_once()
+                self.complete.reset_mock()
+
+    def test_hidesSummaryForm_forGuestBlockedUserPrivateTopicOrTooFewReplies(self):
+        cases = (
+            (None, self.topic),
+            (make_user(is_blocked=True), self.topic),
+            (self.user, self.topic.model_copy(update={'is_private': True})),
+            (self.user, self.topic.model_copy(update={'replies': []})),
+            (self.user, self.topic.model_copy(update={'replies': self.topic.replies[:1]})),
+        )
+
+        for user, topic in cases:
+            with self.subTest(user=user, private=topic.is_private, replies=len(topic.replies)):
+                self.mock_display_topic.return_value = topic
+                with patch('routers.web.web_topic_routers.get_web_current_user', return_value=user):
+                    response = self.client.get(self.topic_url)
+
+                self.assertEqual(200, response.status_code)
+                self.assertNotIn('Summarize Discussion', response.text)
+                self.assertNotIn(self.summary_url, response.text)
+
+        self.mock_groq.assert_not_called()
+
+    def test_doesNotGenerateSummary_whenViewingTopic(self):
+        with patch('routers.web.web_topic_routers.summarize_topic') as mock_summary:
+            response = self.client.get(self.topic_url)
+
+        self.assertEqual(200, response.status_code)
+        self.assertIsNone(response.context['ai_summary'])
+        self.assertNotIn('AI Discussion Summary', response.text)
+        mock_summary.assert_not_called()
+        self.mock_groq.assert_not_called()
+
+    def test_redirectsGuestAndBlockedUser_withValidCsrfToken(self):
+        csrf = self.client.get(self.topic_url).context['csrf_token']
+        self.mock_user.return_value = make_user(is_blocked=True)
+        with patch('routers.web.web_topic_routers.summarize_topic') as mock_summary:
+            blocked = self.client.post(self.summary_url, data={'csrf_token': csrf})
+            self.client.cookies.delete('access_token')
+            guest = self.client.post(self.summary_url, data={'csrf_token': csrf})
+
+        for response in (blocked, guest):
+            self.assertEqual(303, response.status_code)
+            self.assertEqual('/login', response.headers['location'])
+
+        mock_summary.assert_not_called()
+        self.mock_groq.assert_not_called()
+
+    def test_rejectsMissingAndInvalidCsrfToken_withoutGeneratingSummary(self):
+        self.client.get(self.topic_url)
+        with patch('routers.web.web_topic_routers.summarize_topic') as mock_summary:
+            missing = self.client.post(self.summary_url)
+            invalid = self.client.post(self.summary_url, data={'csrf_token': 'invalid-token'})
+
+        self.assertEqual(422, missing.status_code)
+        self.assertEqual(403, invalid.status_code)
+        self.assertEqual({'detail': 'Invalid CSRF token'}, invalid.json())
+        mock_summary.assert_not_called()
+        self.mock_groq.assert_not_called()
+
+    def test_rejectsPrivateTopic_beforeCallingGroq(self):
+        csrf = self.client.get(self.topic_url).context['csrf_token']
+        self.mock_prepared_topic.return_value = self.topic.model_copy(update={'is_private': True})
+
+        response = self.client.post(self.summary_url, data={'csrf_token': csrf})
+
+        self.assertEqual(403, response.status_code)
+        self.assertEqual('error.html', response.template.name)
+        self.assertIn(errors.AI_PRIVATE_TOPIC, response.text)
+        self.mock_groq.assert_not_called()
+
+    def test_rendersErrorPage_whenTopicChangesBeforeFinalRender(self):
+        csrf = self.client.get(self.topic_url).context['csrf_token']
+        cases = (
+            (errors.TOPIC_NOT_FOUND, 404, 'This topic does not exist or has been deleted.'),
+            (self.topic.model_copy(update={'is_private': True}), 403, errors.AI_PRIVATE_TOPIC),
+        )
+
+        for topic, status, message in cases:
+            with self.subTest(status=status):
+                self.mock_display_topic.return_value = topic
+
+                response = self.client.post(self.summary_url, data={'csrf_token': csrf})
+
+                self.assertEqual(status, response.status_code)
+                self.assertEqual('error.html', response.template.name)
+                self.assertIn(message, response.text)
+                self.assertNotIn('AI Discussion Summary', response.text)
+                self.complete.assert_called_once()
+                self.complete.reset_mock()
+
+    def test_rendersErrorPage_whenTopicChangesDuringGeneration(self):
+        csrf = self.client.get(self.topic_url).context['csrf_token']
+        self.mock_display_topic.reset_mock()
+        cases = (
+            (errors.TOPIC_NOT_FOUND, 404, 'This topic does not exist or has been deleted.'),
+            (self.topic.model_copy(update={'is_private': True}), 403, errors.AI_PRIVATE_TOPIC),
+        )
+
+        for topic, status, message in cases:
+            with self.subTest(status=status):
+                self.mock_prepared_topic.side_effect = [self.topic, topic]
+
+                response = self.client.post(self.summary_url, data={'csrf_token': csrf})
+
+                self.assertEqual(status, response.status_code)
+                self.assertEqual('error.html', response.template.name)
+                self.assertIn(message, response.text)
+                self.assertNotIn('AI Discussion Summary', response.text)
+                self.assertEqual([call(42, self.user), call(42, self.user)], self.mock_prepared_topic.call_args_list)
+                self.mock_display_topic.assert_not_called()
+                self.complete.assert_called_once()
+                self.mock_prepared_topic.reset_mock()
+                self.complete.reset_mock()
+
+    def test_rendersExpectedErrorPage_forServiceErrors(self):
+        csrf = self.client.get(self.topic_url).context['csrf_token']
+        cases = (
+            (errors.AI_ACCESS_DENIED, 403, errors.AI_ACCESS_DENIED),
+            (errors.TOPIC_NOT_FOUND, 404, 'This topic does not exist or has been deleted.'),
+            (errors.AI_NOT_ENOUGH_REPLIES, 400, errors.AI_NOT_ENOUGH_REPLIES),
+            (errors.AI_EMPTY_DISCUSSION, 400, errors.AI_EMPTY_DISCUSSION),
+            (errors.AI_DISCUSSION_TOO_LONG, 400, errors.AI_DISCUSSION_TOO_LONG),
+            (errors.AI_RATE_LIMIT_REACHED, 429, errors.AI_RATE_LIMIT_REACHED),
+            (errors.AI_UNAVAILABLE, 503, errors.AI_UNAVAILABLE),
+            (errors.AI_SUMMARY_FAILED, 502, errors.AI_SUMMARY_FAILED),
+            (None, 502, errors.AI_SUMMARY_FAILED),
+        )
+
+        with patch('routers.web.web_topic_routers.summarize_topic') as mock_summary:
+            for error, status, message in cases:
+                with self.subTest(error=error):
+                    mock_summary.return_value = None, error
+
+                    response = self.client.post(self.summary_url, data={'csrf_token': csrf})
+
+                    self.assertEqual(status, response.status_code)
+                    self.assertEqual('error.html', response.template.name)
+                    self.assertIn(message, response.text)
+
+        self.mock_groq.assert_not_called()

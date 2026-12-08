@@ -113,6 +113,16 @@ class GetTopicById_Should(unittest.TestCase):
         mock_read.assert_called_once()
         mock_response.from_query_results.assert_not_called()
 
+    def test_returnsNotFound_whenTopicDisappearsBeforeContentIsRead(self, mock_read, mock_reply, mock_response):
+        mock_read.side_effect = [[TOPIC_MODEL_ROW], [], []]
+
+        result = topics_service.get_topic_by_id(1, None)
+
+        self.assertEqual(errors.TOPIC_NOT_FOUND, result)
+        self.assertEqual(3, mock_read.call_count)
+        mock_reply.from_query_result.assert_not_called()
+        mock_response.from_query_results.assert_not_called()
+
     def test_returnsTopicResponse_whenTopicExists(self, mock_read, mock_reply, mock_response):
         mock_read.side_effect = [[TOPIC_MODEL_ROW], [], [TOPIC_ROW], []]
 

@@ -31,6 +31,9 @@ def get_topic_by_id(id: int, user: User | None):
     WHERE t.topic_id = ?
     ''', (id,))
 
+    if not topic:
+        return errors.TOPIC_NOT_FOUND
+
     topic_replies = read_query('''
     SELECT
         r.reply_id,

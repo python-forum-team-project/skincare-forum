@@ -6,6 +6,7 @@ from common import errors
 from common.auth import get_web_current_user
 from common.csrf import csrf_context, verify_csrf
 from data.models.topics import TopicCreate, TopicUpdate
+from services.ai_service import summarize_topic
 from services.topics_service import (get_all_topics, get_topic_by_id, get_topic_permissions,
                                      create_topic, update_topic, delete_topic, set_topic_lock,
                                      set_topic_privacy, SORT_OPTIONS)
@@ -25,6 +26,14 @@ ERROR_PAGES = {
     errors.CANNOT_DELETE_TOPIC: (403, 'Only the author or an admin can delete this topic.'),
     errors.CANNOT_LOCK_TOPIC: (403, 'Only admins can lock or unlock topics.'),
     errors.CANNOT_CHANGE_PRIVACY: (403, 'Only the author or an admin can change who can see this topic.'),
+    errors.AI_ACCESS_DENIED: (403, errors.AI_ACCESS_DENIED),
+    errors.AI_PRIVATE_TOPIC: (403, errors.AI_PRIVATE_TOPIC),
+    errors.AI_NOT_ENOUGH_REPLIES: (400, errors.AI_NOT_ENOUGH_REPLIES),
+    errors.AI_EMPTY_DISCUSSION: (400, errors.AI_EMPTY_DISCUSSION),
+    errors.AI_DISCUSSION_TOO_LONG: (400, errors.AI_DISCUSSION_TOO_LONG),
+    errors.AI_RATE_LIMIT_REACHED: (429, errors.AI_RATE_LIMIT_REACHED),
+    errors.AI_UNAVAILABLE: (503, errors.AI_UNAVAILABLE),
+    errors.AI_SUMMARY_FAILED: (502, errors.AI_SUMMARY_FAILED)
 }
 
 # Form field -> the rule a person should read when that field is invalid
@@ -134,6 +143,7 @@ def topic_page(request: Request, topic_id: int):
     return templates.TemplateResponse(request=request, name='topic.html',
                                       context={'current_user': current_user,
                                                'topic': topic,
+                                               'ai_summary': None,
                                                'message': request.session.pop('message', None),
                                                **topic_permissions})
 
@@ -238,3 +248,34 @@ def privacy_topic_submit(request: Request, topic_id: int, is_private: bool = For
     request.session['message'] = ('The topic is now private.' if is_private
                                   else 'The topic is now public.')
     return RedirectResponse(url=f'/forum/topics/{topic_id}', status_code=303)
+
+
+@web_topic_router.post('/topics/{topic_id}/summary')
+def summarize_topic_submit(request: Request, topic_id: int, csrf_token: str = Form(...)):
+    verify_csrf(request, csrf_token)
+
+    current_user = get_web_current_user(request)
+
+    if current_user is None:
+        return RedirectResponse(url='/login', status_code=303)
+
+    summary, error = summarize_topic(topic_id, current_user)
+
+    if error is not None:
+        return render_error(request, current_user, error)
+
+    if summary is None:
+        return render_error(request, current_user, errors.AI_SUMMARY_FAILED)
+
+    topic = get_topic_by_id(topic_id, current_user)
+
+    if isinstance(topic, str):
+        return render_error(request, current_user, topic)
+
+    if topic.is_private:
+        return render_error(request, current_user, errors.AI_PRIVATE_TOPIC)
+
+    topic_permissions = get_topic_permissions(topic_id, current_user)
+
+    return templates.TemplateResponse(request=request, name='topic.html',
+                                      context={'current_user': current_user, 'topic': topic, 'ai_summary': summary, 'message': None, **topic_permissions})

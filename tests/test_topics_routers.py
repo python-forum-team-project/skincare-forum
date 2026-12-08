@@ -1,14 +1,18 @@
 import unittest
-from unittest.mock import patch
+from datetime import datetime, timedelta, timezone
+from unittest.mock import Mock, call, patch
 
-from fastapi import HTTPException
+import jwt
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
 
 with patch.dict('os.environ', {'JWT_SECRET': 'test-secret'}):
     from routers.api import topics_routers
 
 from common import errors
-from data.models.topics import AddMemberRequest, TopicCreate, TopicLock, TopicMember, TopicPrivacy, TopicUpdate
-from data.models.user import User
+from data.models.topics import (AddMemberRequest, Topic, TopicCreate, TopicLock, TopicMember, TopicPrivacy,
+                                TopicReply, TopicResponse, TopicUpdate)
+from data.models.user import Role, User
 
 
 def make_user():
@@ -226,5 +230,157 @@ class TopicsRouters_Should(unittest.TestCase):
                     topics_routers.remove_topic_member(7, 5, make_user())
 
                 self.assertEqual(status, ctx.exception.status_code)
+
+
+class TopicSummaryAccess_Should(unittest.TestCase):
+
+    def setUp(self):
+        app = FastAPI()
+        app.include_router(topics_routers.topics_router)
+        self.client = TestClient(app)
+        self.addCleanup(self.client.close)
+        self.url = '/topics/7/summary'
+        secret = 'test-topic-summary-signing-key-only'
+        self.enterContext(patch('services.auth_service.SECRET_KEY', secret))
+        token = jwt.encode({'sub': '4', 'jti': 'test-session',
+                            'exp': datetime.now(timezone.utc) + timedelta(minutes=5)}, secret, algorithm='HS256')
+        self.headers = {'Authorization': f'Bearer {token}'}
+        self.mock_user = self.enterContext(patch('common.auth.get_user_by_id', return_value=make_user()))
+        self.mock_session = self.enterContext(patch('common.auth.is_session_valid', return_value=True))
+        self.enterContext(patch('common.auth.update_last_seen'))
+        self.enterContext(patch('services.ai_service.GROQ_API_KEY', 'test-api-key'))
+        self.mock_groq = self.enterContext(patch('services.ai_service.Groq'))
+
+        created_at = datetime(2026, 1, 12)
+        replies = [TopicReply(reply_id=i, topic_id=7, author_id=4, author='test_user', created_at=created_at,
+                              content=f'Fictional reply {i}') for i in (1, 2)]
+        self.topic = TopicResponse(id=7, author='test_user', title='Choosing a cleanser', content='Test discussion.',
+                                   created_at=created_at, is_locked=False, is_private=False, replies=replies)
+        self.mock_topic = self.enterContext(patch('services.ai_service.get_topic_by_id', return_value=self.topic))
+        self.complete = self.mock_groq.return_value.__enter__.return_value.chat.completions.create
+        self.complete.return_value = Mock(choices=[Mock(finish_reason='stop',
+                                                        message=Mock(content='Test summary.'))])
+
+    def test_returnsJsonSummary_forAllAuthenticatedRoles(self):
+        for role in (Role.USER, Role.MODERATOR, Role.ADMIN, Role.OWNER):
+            with self.subTest(role=role):
+                user = make_user().model_copy(update={'role_name': role})
+                self.mock_user.return_value = user
+
+                response = self.client.post(self.url, headers=self.headers)
+
+                self.assertEqual(200, response.status_code)
+                self.assertEqual({'summary': 'Test summary.'}, response.json())
+                self.assertEqual([call(7, user), call(7, user)], self.mock_topic.call_args_list)
+                self.complete.assert_called_once()
+                self.mock_topic.reset_mock()
+                self.complete.reset_mock()
+
+    def test_rejectsSummary_whenTopicChangesDuringGeneration(self):
+        user = make_user()
+        cases = (
+            (errors.TOPIC_NOT_FOUND, 404, 'Topic with ID: (7) was not found!'),
+            (self.topic.model_copy(update={'is_private': True}), 403, errors.AI_PRIVATE_TOPIC),
+        )
+
+        for topic, status, detail in cases:
+            with self.subTest(status=status):
+                self.mock_topic.side_effect = [self.topic, topic]
+
+                response = self.client.post(self.url, headers=self.headers)
+
+                self.assertEqual(status, response.status_code)
+                self.assertEqual({'detail': detail}, response.json())
+                self.assertEqual([call(7, user), call(7, user)], self.mock_topic.call_args_list)
+                self.complete.assert_called_once()
+                self.mock_topic.reset_mock()
+                self.complete.reset_mock()
+
+    def test_rejectsMissingAndInvalidBearerTokens(self):
+        for headers in ({}, {'Authorization': 'Bearer invalid-token'}):
+            with self.subTest(headers=headers):
+                response = self.client.post(self.url, headers=headers)
+
+                self.assertEqual(401, response.status_code)
+                self.assertEqual({'detail': 'Not authenticated'}, response.json())
+
+        self.mock_user.assert_not_called()
+        self.mock_topic.assert_not_called()
+        self.mock_groq.assert_not_called()
+
+    def test_rejectsBlockedUser_withValidBearerToken(self):
+        self.mock_user.return_value = make_user().model_copy(update={'is_blocked': True})
+
+        response = self.client.post(self.url, headers=self.headers)
+
+        self.assertEqual(401, response.status_code)
+        self.assertEqual({'detail': 'Not authenticated'}, response.json())
+        self.mock_user.assert_called_once_with(4)
+        self.mock_session.assert_not_called()
+        self.mock_topic.assert_not_called()
+        self.mock_groq.assert_not_called()
+
+    def test_doesNotDisclosePrivateTopic_toUserWithoutAccess(self):
+        topic = Topic(topic_id=7, author_id=8, title='A private topic', content='Fictional discussion.',
+                      is_private=True, is_locked=False)
+        self.mock_topic.side_effect = topics_routers.topics_service.get_topic_by_id
+
+        with (patch('services.topics_service._get_topic_model', return_value=topic),
+              patch('services.topics_service._get_topic_member_ids', return_value=[]),
+              patch('services.topics_service.read_query') as mock_read):
+            response = self.client.post(self.url, headers=self.headers)
+
+        self.assertEqual(404, response.status_code)
+        self.assertEqual({'detail': 'Topic with ID: (7) was not found!'}, response.json())
+        mock_read.assert_not_called()
+        self.mock_groq.assert_not_called()
+
+    def test_rejectsUnavailableOrIneligibleDiscussion_beforeCallingGroq(self):
+        long_reply = self.topic.replies[0].model_copy(update={'content': 'x' * 4096})
+        cases = (
+            (self.topic.model_copy(update={'is_private': True}), 403, errors.AI_PRIVATE_TOPIC),
+            (errors.TOPIC_NOT_FOUND, 404, 'Topic with ID: (7) was not found!'),
+            (self.topic.model_copy(update={'replies': self.topic.replies[:1]}), 400, errors.AI_NOT_ENOUGH_REPLIES),
+            (self.topic.model_copy(update={'content': 'x' * 8192, 'replies': [long_reply, self.topic.replies[1]]}),
+             400, errors.AI_DISCUSSION_TOO_LONG),
+        )
+
+        for topic, status, detail in cases:
+            with self.subTest(detail=detail):
+                self.mock_topic.return_value = topic
+
+                response = self.client.post(self.url, headers=self.headers)
+
+                self.assertEqual(status, response.status_code)
+                self.assertEqual({'detail': detail}, response.json())
+
+        self.mock_groq.assert_not_called()
+
+
+@patch('routers.api.topics_routers.summarize_topic')
+class TopicSummaryErrors_Should(unittest.TestCase):
+
+    def test_mapsServiceErrors_toHttpErrors(self, mock_summary):
+        user = make_user()
+        cases = (
+            (errors.AI_ACCESS_DENIED, 403, errors.AI_ACCESS_DENIED),
+            (errors.AI_EMPTY_DISCUSSION, 400, errors.AI_EMPTY_DISCUSSION),
+            (errors.AI_RATE_LIMIT_REACHED, 429, errors.AI_RATE_LIMIT_REACHED),
+            (errors.AI_UNAVAILABLE, 503, errors.AI_UNAVAILABLE),
+            (errors.AI_SUMMARY_FAILED, 502, errors.AI_SUMMARY_FAILED),
+            (None, 502, errors.AI_SUMMARY_FAILED),
+        )
+
+        for error, status, detail in cases:
+            with self.subTest(error=error):
+                mock_summary.return_value = None, error
+
+                with self.assertRaises(HTTPException) as ctx:
+                    topics_routers.summarize_topic_endpoint(7, user)
+
+                self.assertEqual(status, ctx.exception.status_code)
+                self.assertEqual(detail, ctx.exception.detail)
+                mock_summary.assert_called_once_with(7, user)
+                mock_summary.reset_mock()
 
 

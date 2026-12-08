@@ -78,6 +78,21 @@
             {% endif %}
         </article>
 
+        {% if current_user and not current_user.is_blocked and not topic.is_private and topic.replies | length >= 2 %}
+            <form action="/forum/topics/{{ topic.id }}/summary" method="post" class="post-actions">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button class="button-link" type="submit">Summarize Discussion</button>
+            </form>
+        {% endif %}
+
+        {% if ai_summary %}
+            <section class="topic-summary" aria-labelledby="topic-summary-heading">
+                <h2 id="topic-summary-heading">AI Discussion Summary</h2>
+                <p class="topic-summary-text">{{ ai_summary }}</p>
+                <p class="post-info">AI-generated summary of community opinions. Not medical advice.</p>
+            </section>
+        {% endif %}
+
         <section class="replies-list" aria-label="Topic replies">
             <h2>{{ topic.replies | length }} {{ 'Reply' if topic.replies | length == 1 else 'Replies' }}</h2>
 

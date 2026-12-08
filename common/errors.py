@@ -25,6 +25,14 @@ USER_NOT_FOUND = "No such user was found"
 AUTHOR_IS_ALREADY_A_MEMBER = "The author of a private topic is already a member"
 ALREADY_A_MEMBER = "This user is already a member of this topic"
 NOT_A_MEMBER = "This user is not a member of this topic"
+AI_ACCESS_DENIED = "You cannot generate topic summaries"
+AI_PRIVATE_TOPIC = "Private topics cannot be summarized"
+AI_NOT_ENOUGH_REPLIES = "At least 2 replies are required"
+AI_EMPTY_DISCUSSION = "The discussion is empty"
+AI_DISCUSSION_TOO_LONG = "The discussion is too long to summarize"
+AI_RATE_LIMIT_REACHED = "AI request limit reached. Please try again later."
+AI_UNAVAILABLE = "AI service is currently unavailable"
+AI_SUMMARY_FAILED = "Could not generate topic summary"
 
 PASSWORD_RESET_HEADERS = {'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'}
 

@@ -910,7 +910,30 @@ main.admin-panel {
     line-height: 1.7;
 }
 
-.replies-list h2 {
+.topic-summary {
+    margin: 16px 0 0;
+    padding: 16px;
+    border: 1px solid #e0d6df;
+    border-radius: 10px;
+    background-color: #f2edf5;
+    overflow-wrap: anywhere;
+}
+
+.topic-summary h2 {
+    margin-bottom: 8px;
+    color: #59436b;
+}
+
+.topic-summary-text {
+    margin: 0 0 8px;
+    white-space: pre-wrap;
+}
+
+.topic-summary .post-info {
+    margin: 0;
+}
+
+.topic-summary h2, .replies-list h2 {
     text-align: left;
 }
 
