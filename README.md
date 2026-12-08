@@ -1,6 +1,6 @@
 # Skincare Forum
 
-Skincare Forum is a team project from the Telerik Academy Alpha Python program. It is a place to discuss skincare products, routines and experiences. The project uses Python 3.14, FastAPI, MariaDB, Pydantic, and server-rendered HTML with Jinja2 and CSS.
+Skincare Forum is a team project from the Telerik Academy Alpha Python program. It is a place to discuss skincare products, routines and experiences. The project uses Python 3.14, FastAPI, MariaDB, Pydantic, and server-rendered HTML with Jinja2 and CSS. AI summaries use the Groq Python SDK.
 
 ## Project Links
 
@@ -15,9 +15,20 @@ Skincare Forum is a team project from the Telerik Academy Alpha Python program. 
 - See forum statistics, recent and popular public topics, and the number of users online.
 - Search for users and manage their status and roles from the Admin Panel. The project supports user, moderator, admin, and owner roles.
 - Use the REST API to search and sort topics, manage visibility and private topic membership, and work with replies and votes.
+- Generate an AI summary of a public discussion on demand.
 - GitHub Actions runs the unit tests and checks coverage on pushes to `main` and pull requests targeting `main`.
 
-The browser interface covers the home page, account pages, and the Admin Panel. Topic and reply pages, best reply selection, and the My Topics and My Replies pages are pending. The topic detail, create, and edit endpoints still need fixes. The Top Users API also needs a MariaDB query fix.
+The browser interface covers the home page, account pages, topic and reply pages, and the Admin Panel. Best reply selection and the My Replies page are pending. The topic detail, create, and edit endpoints still need fixes. The Top Users API also needs a MariaDB query fix.
+
+### AI Topic Summary
+
+Any signed-in, non-blocked user can request an English-language AI summary of a public topic with at least two replies. The forum accepts up to 12,000 characters of combined discussion text, including the title, topic content, and replies. Choose **Summarize Discussion** on the topic page to generate a summary or **Regenerate** to request a new one.
+
+The service uses the GroqCloud API with GPT-OSS 20B as the default model. Requests have a 15-second timeout and automatic retries are disabled. The service uses centralized errors for provider rate limits, missing configuration, timeouts, and other provider failures. The API and Web routes return the corresponding HTTP statuses.
+
+Private topics are rejected. The service checks topic existence and privacy again after generation and discards the summary if the topic was removed or made private. This check cannot undo content already sent to Groq. Real-world use requires appropriate privacy safeguards for user-provided content sent to the provider.
+
+Summaries are generated on demand and are never stored or cached by the forum. The forum has no application-level AI rate limiter, so requests are subject to Groq API usage limits. AI output may contain inaccuracies. The topic page displays the disclaimer “AI-generated summary of community opinions. Not medical advice.”
 
 ## Project structure
 
@@ -29,6 +40,8 @@ The browser interface covers the home page, account pages, and the Admin Panel. 
 | `templates/` and `static/` | Jinja2 templates, CSS, and images |
 | `sql/` | Database schema, sample data, and diagram |
 | `tests/` | Unit tests using `unittest` and mocks |
+
+
 
 ## Local setup
 
@@ -63,6 +76,7 @@ if (-not (Test-Path -LiteralPath '.env')) {
 | Verification emails | Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_EMAIL`, and `SMTP_PASSWORD` for an SMTP account that supports STARTTLS. Set `APP_BASE_URL` to the address users open in their browser, for example `http://127.0.0.1:8000` locally. `EMAIL_VERIFICATION_EXPIRE_MINUTES` defaults to 60. |
 | Password recovery | Uses the same SMTP settings and `APP_BASE_URL`. `PASSWORD_RESET_EXPIRE_MINUTES` defaults to 30. |
 | Profile pictures | Set `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, and `CLOUDINARY_AVATAR_PREFIX` to enable uploads. Use a different prefix for each development or deployment environment that shares a Cloudinary account. |
+| AI Topic Summary | Set `GROQ_API_KEY` to enable summaries. `GROQ_MODEL` defaults to `openai/gpt-oss-20b`. |
 
 Generate a secret with `python -c "import secrets; print(secrets.token_hex(32))"`. Run it twice to get two different values. Keep the real secrets in `.env` or in your hosting environment and keep `.env` out of Git.
 
@@ -112,7 +126,11 @@ If the home page reports a database connection error, check that MariaDB is runn
 
 For password recovery, send `POST /users/forgot-password` with `email`. Then send `POST /users/reset-password` with the emailed `token`, `new_password`, and `confirm_password`.
 
+To summarize a public discussion, send `POST /topics/{topic_id}/summary` with a Bearer token. A successful response returns JSON with a `summary` field. The API returns `429` for provider rate limits, `503` when the provider is unavailable, and `502` when generation produces no usable summary.
+
 Browser login uses an HttpOnly cookie and state-changing HTML forms use CSRF tokens. A browser without the original verification session can open and use the email verification link.
+
+The Web form submits to `POST /forum/topics/{topic_id}/summary` using the signed-in browser session and an existing CSRF token. The response renders the summary on the topic page.
 
 ## Tests
 
@@ -129,7 +147,9 @@ To measure the service layer separately:
 .\.venv\Scripts\python.exe -m coverage report -m --precision=2 --fail-under=80
 ```
 
-GitHub Actions checks overall coverage. The commands above check the assignment's 80% requirement for the service layer separately. Unit tests use mocks for database queries, SMTP, and Cloudinary. Use a development database and real service settings to check the full registration and avatar flows.
+GitHub Actions checks overall branch-enabled coverage. The commands above check the assignment's 80% requirement for the service layer separately. Unit tests use mocks for database queries, SMTP, Cloudinary, and Groq. They do not require a Groq API key. Use a development database and real service settings to check the full registration and avatar flows.
+
+The latest full run executed 717 tests. Of those, 716 passed and one failed, with 100% overall branch-enabled coverage. The failing test, `WebTopicSummary_Should.test_doesNotGenerateSummary_whenViewingTopic`, still expects the summary heading to be hidden before generation. The heading now appears on the initial card for eligible users. A separate mocked check confirmed that opening the page makes no AI request.
 
 ## Database diagram
 

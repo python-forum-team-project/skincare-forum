@@ -911,29 +911,53 @@ main.admin-panel {
 }
 
 .topic-summary {
-    margin: 16px 0 0;
-    padding: 16px;
-    border: 1px solid #e0d6df;
+    margin: 16px 0;
+    padding: 20px;
+    border: 1px solid #d7cadd;
     border-radius: 10px;
     background-color: #f2edf5;
     overflow-wrap: anywhere;
 }
 
+.topic-summary-header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px 20px;
+}
+
 .topic-summary h2 {
-    margin-bottom: 8px;
+    margin: 0;
+    font-size: 19px;
+    text-align: left;
     color: #59436b;
 }
 
+.topic-summary-caption {
+    margin: 4px 0 0;
+    font-size: 13px;
+}
+
+.topic-summary-description {
+    margin: 10px 0 0;
+}
+
 .topic-summary-text {
-    margin: 0 0 8px;
+    margin: 16px 0 0;
+    padding-top: 14px;
+    border-top: 1px solid #e0d6df;
+    line-height: 1.65;
+    text-align: left;
     white-space: pre-wrap;
 }
 
-.topic-summary .post-info {
-    margin: 0;
+.topic-summary-disclaimer {
+    margin: 12px 0 0;
+    font-size: 13px;
 }
 
-.topic-summary h2, .replies-list h2 {
+.replies-list h2 {
     text-align: left;
 }
 

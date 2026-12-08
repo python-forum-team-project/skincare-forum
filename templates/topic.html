@@ -78,18 +78,30 @@
             {% endif %}
         </article>
 
-        {% if current_user and not current_user.is_blocked and not topic.is_private and topic.replies | length >= 2 %}
-            <form action="/forum/topics/{{ topic.id }}/summary" method="post" class="post-actions">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                <button class="button-link" type="submit">Summarize Discussion</button>
-            </form>
-        {% endif %}
-
-        {% if ai_summary %}
+        {% set can_summarize = current_user and not current_user.is_blocked and not topic.is_private and topic.replies | length >= 2 %}
+        {% if can_summarize or ai_summary %}
             <section class="topic-summary" aria-labelledby="topic-summary-heading">
-                <h2 id="topic-summary-heading">AI Discussion Summary</h2>
-                <p class="topic-summary-text">{{ ai_summary }}</p>
-                <p class="post-info">AI-generated summary of community opinions. Not medical advice.</p>
+                <div class="topic-summary-header">
+                    <div>
+                        <h2 id="topic-summary-heading"><span aria-hidden="true">&#10022;</span> AI Discussion Summary</h2>
+                        <p class="post-info topic-summary-caption">Powered by Groq AI</p>
+                        {% if not ai_summary %}
+                            <p class="topic-summary-description">Get a quick overview of this discussion.</p>
+                        {% endif %}
+                    </div>
+
+                    {% if can_summarize %}
+                        <form action="/forum/topics/{{ topic.id }}/summary" method="post">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                            <button class="button-link" type="submit">{{ 'Regenerate' if ai_summary else 'Summarize Discussion' }}</button>
+                        </form>
+                    {% endif %}
+                </div>
+
+                {% if ai_summary %}
+                    <p class="topic-summary-text">{{ ai_summary }}</p>
+                    <p class="post-info topic-summary-disclaimer">AI-generated summary of community opinions. Not medical advice.</p>
+                {% endif %}
             </section>
         {% endif %}
 
