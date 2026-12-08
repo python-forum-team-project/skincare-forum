@@ -115,6 +115,16 @@ CREATE TABLE `pending_registrations` (
     expires_at DATETIME NOT NULL
 );
 
+CREATE TABLE `password_reset_tokens` (
+    user_id INT NOT NULL,
+    token_hash VARCHAR(64) NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    expires_at DATETIME NOT NULL,
+
+    PRIMARY KEY (user_id),
+    UNIQUE KEY (token_hash),
+    FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+);
 
 INSERT INTO `roles` (role_id, role_name)
 VALUES

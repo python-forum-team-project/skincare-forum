@@ -1,33 +1,54 @@
 from datetime import datetime, timezone
 from secrets import token_hex
 from mariadb import IntegrityError
-from data.database import read_query, insert_query, update_query
+from data.database import read_query, update_query, _get_connection
 
 
 ONLINE_TIMEOUT_MINUTES = 5
 
 
-def create_session(user_id: int, expires_at: datetime) -> tuple[str | None, str | None]:
+def create_session(user_id: int, expires_at: datetime, password_hash: str) -> tuple[str | None, str | None]:
     session_id = token_hex(32)
 
     created_at = datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)
 
     expires_at = expires_at.astimezone(timezone.utc).replace(tzinfo=None)
 
-    update_query('''DELETE FROM user_sessions WHERE user_id = ? AND expires_at <= UTC_TIMESTAMP()''',
-                 (user_id,)
-                 )
+    with _get_connection() as conn:
+        cursor = conn.cursor()
 
-    try:
-        insert_query('''INSERT INTO user_sessions (user_id, session_id, created_at, last_seen, expires_at) VALUES (?, ?, ?, ?, ?)''',
-                     (user_id, session_id, created_at, created_at, expires_at)
-                     )
+        try:
+            cursor.execute('''SELECT password_hash, is_blocked FROM users WHERE user_id = ? FOR UPDATE''',
+                           (user_id,)
+                           )
 
-    except IntegrityError as error:
-        if error.errno == 1062:
-            return None, 'session_failed'
+            result = cursor.fetchone()
 
-        raise
+            if not result or result[1] or result[0] != password_hash:
+                conn.rollback()
+                return None, 'invalid_credentials'
+
+            cursor.execute('''DELETE FROM user_sessions WHERE user_id = ? AND expires_at <= UTC_TIMESTAMP()''',
+                           (user_id,)
+                           )
+
+            cursor.execute('''INSERT INTO user_sessions (user_id, session_id, created_at, last_seen, expires_at) VALUES (?, ?, ?, ?, ?)''',
+                           (user_id, session_id, created_at, created_at, expires_at)
+                           )
+
+            conn.commit()
+
+        except IntegrityError as error:
+            conn.rollback()
+
+            if error.errno == 1062:
+                return None, 'session_failed'
+
+            raise
+
+        except Exception:
+            conn.rollback()
+            raise
 
     update_last_seen(user_id, session_id)
 

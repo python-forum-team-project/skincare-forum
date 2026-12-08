@@ -201,14 +201,18 @@ a:hover {
     color: #ffffff;
 }
 
-.verification-resend, .verification-resend form {
-    margin-top: 16px;
+.login-forgot {
+    display: block;
+    margin-top: 6px;
+    font-size: 14px;
+    text-align: right;
 }
 
-.verification-resend summary {
-    color: #59436b;
-    cursor: pointer;
-    text-decoration: underline;
+.login-register {
+    margin: 16px 0 0;
+    padding-top: 12px;
+    border-top: 1px solid #e0d6df;
+    font-size: 14px;
 }
 
 .check-email {

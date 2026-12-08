@@ -4,34 +4,36 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link href="../static/css/styles.css" type="text/css" rel="stylesheet">
-    {% from 'macros.html' import load_header, load_footer, user_form %}
+    {% from 'macros.html' import load_header, load_footer %}
     <title>SkinCare® Forum - Login</title>
 </head>
 <body>
     {{ load_header(current_user, csrf_token) }}
 
     <main>
-        <h1>Login</h1>
+        <h1>Welcome back</h1>
+        <p class="page-description">Log in to your SkinCare Forum account.</p>
         {% if message %}
             <p class="success">{{ message }}</p>
         {% endif %}
-        <p class="page-description">Welcome back to our skincare community.</p>
         <div class="grid-form-container">
-        {{ user_form('/login', 'Login', error, csrf_token) }}
-
-            <details class="verification-resend">
-                <summary>Didn't receive your verification email?</summary>
-                <form action="/resend-verification" method="post">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                    <div class="grid-container-lr">
-                        <fieldset>
-                            <label for="verification-email">Email</label>
-                            <input id="verification-email" name="email" type="email" autocomplete="email" required>
-                        </fieldset>
-                        <button type="submit">Resend Verification Email</button>
-                    </div>
-                </form>
-            </details>
+            {% if error %}
+                <p class="error">{{ error }}</p>
+            {% endif %}
+            <form action="/login" method="post" class="grid-container-lr">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <fieldset>
+                    <label for="username">Username</label>
+                    <input id="username" name="username" autocomplete="username" required>
+                </fieldset>
+                <fieldset>
+                    <label for="password">Password</label>
+                    <input id="password" name="password" type="password" autocomplete="current-password" required>
+                    <a class="login-forgot" href="/forgot-password">Forgot your password?</a>
+                </fieldset>
+                <button type="submit">Login</button>
+            </form>
+            <p class="page-description login-register">Don't have an account? <a href="/register">Register</a></p>
         </div>
     </main>
 

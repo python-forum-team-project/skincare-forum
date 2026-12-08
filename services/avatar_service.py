@@ -87,11 +87,11 @@ def save_avatar(user_id: int, file, allow_blocked: bool = False) -> tuple[str | 
         condition = 'is_blocked = FALSE'
         params = (user_id,)
 
-    user_avatar = update_query(f'UPDATE users SET avatar_url = ? WHERE user_id = ? AND {condition};',
+    user_avatar = update_query(f'''UPDATE users SET avatar_url = ? WHERE user_id = ? AND {condition};''',
                                (avatar_url, *params))
 
     if user_avatar == 0:
-        rows = read_query(f'SELECT avatar_url FROM users WHERE user_id = ? AND {condition};', params)
+        rows = read_query(f'''SELECT avatar_url FROM users WHERE user_id = ? AND {condition};''', params)
         if not rows or rows[0][0] != avatar_url:
             return None, 'inactive_user'
 

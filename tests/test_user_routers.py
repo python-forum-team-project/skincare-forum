@@ -81,14 +81,14 @@ class LoginUser_Should(unittest.TestCase):
 
     def test_returnsBearerToken_whenCredentialsAreValid(self, mock_login, mock_token):
         data = LoginData(username='test_user', password='password123')
-        mock_login.return_value = make_user()
+        mock_login.return_value = (make_user(), 'hashed-password')
         mock_token.return_value = ('test-token', None)
 
         result = user_routers.login_user(data)
 
         self.assertEqual({'access_token': 'test-token', 'token_type': 'bearer'}, result)
         mock_login.assert_called_once_with(data)
-        mock_token.assert_called_once_with(4)
+        mock_token.assert_called_once_with(4, 'hashed-password')
 
     def test_raises401_whenCredentialsAreInvalid(self, mock_login, mock_token):
         mock_login.return_value = None
@@ -100,7 +100,7 @@ class LoginUser_Should(unittest.TestCase):
         mock_token.assert_not_called()
 
     def test_raises500_whenSessionCannotBeCreated(self, mock_login, mock_token):
-        mock_login.return_value = make_user()
+        mock_login.return_value = (make_user(), 'hashed-password')
         mock_token.return_value = (None, 'session_failed')
 
         with self.assertRaises(HTTPException) as error:
@@ -108,15 +108,29 @@ class LoginUser_Should(unittest.TestCase):
 
         self.assertEqual(500, error.exception.status_code)
 
+    def test_raises401_whenPasswordChangedBeforeSessionCreation(self, mock_login, mock_token):
+        mock_login.return_value = (make_user(), 'old-hash')
+        mock_token.return_value = (None, 'invalid_credentials')
+
+        with self.assertRaises(HTTPException) as error:
+            user_routers.login_user(LoginData(username='test_user', password='password123'))
+
+        self.assertEqual(401, error.exception.status_code)
+        self.assertEqual('Invalid username or password', error.exception.detail)
+        mock_token.assert_called_once_with(4, 'old-hash')
+
 
 @patch('services.auth_service.SECRET_KEY', 'test-secret-for-shared-session-tests')
 @patch('services.sessions_service.update_query')
-@patch('services.sessions_service.insert_query')
-@patch('routers.web.web_user_routers.login', return_value=make_user())
-@patch('routers.api.user_routers.login', return_value=make_user())
+@patch('services.sessions_service._get_connection')
+@patch('routers.web.web_user_routers.login', return_value=(make_user(), 'hashed-password'))
+@patch('routers.api.user_routers.login', return_value=(make_user(), 'hashed-password'))
 class SharedLoginSession_Should(unittest.TestCase):
 
-    def test_bothLoginRoutesCreateIndependentSessions(self, mock_api_login, mock_web_login, mock_insert, mock_update):
+    def test_bothLoginRoutesCreateIndependentSessions(self, mock_api_login, mock_web_login, mock_connection, mock_update):
+        conn = mock_connection.return_value.__enter__.return_value
+        cursor = conn.cursor.return_value
+        cursor.fetchone.return_value = ('hashed-password', False)
         request = Mock()
         request.session = {'csrf_token': 'test-csrf'}
         data = LoginData(username='test_user', password='password123')
@@ -130,13 +144,16 @@ class SharedLoginSession_Should(unittest.TestCase):
         api_session = user_routers.get_session_from_token(api_login['access_token'])
         web_session = user_routers.get_session_from_token(web_token)
 
-        api_insert, web_insert = mock_insert.call_args_list
+        api_lock, first_cleanup, api_insert, web_lock, second_cleanup, web_insert = cursor.execute.call_args_list
+        self.assertIn('FOR UPDATE', api_lock.args[0])
+        self.assertEqual(api_lock, web_lock)
+        self.assertEqual(2, conn.commit.call_count)
         self.assertEqual(api_session, api_insert.args[1][:2])
         self.assertEqual(web_session, web_insert.args[1][:2])
         self.assertEqual(4, api_session[0])
         self.assertEqual(4, web_session[0])
         self.assertNotEqual(api_session[1], web_session[1])
-        first_cleanup, first_activity, second_cleanup, second_activity = mock_update.call_args_list
+        first_activity, second_activity = mock_update.call_args_list
         for call in (first_cleanup, second_cleanup):
             self.assertIn('WHERE user_id = ? AND expires_at <= UTC_TIMESTAMP()', call.args[0])
             self.assertEqual((4,), call.args[1])
@@ -183,8 +200,8 @@ class TerminatedSession_Should(unittest.TestCase):
     @patch('services.auth_service.create_session', side_effect=[('first-session', None), ('second-session', None)])
     @patch('services.auth_service.SECRET_KEY', 'test-secret-for-shared-session-tests')
     def test_rejectsOnlyTheTokenThatLoggedOut(self, mock_create, mock_get, mock_read, mock_update):
-        token, error = user_routers.create_token(4)
-        other_token, other_error = user_routers.create_token(4)
+        token, error = user_routers.create_token(4, 'hashed-password')
+        other_token, other_error = user_routers.create_token(4, 'hashed-password')
         self.assertIsNone(error)
         self.assertIsNone(other_error)
         assert isinstance(token, str)

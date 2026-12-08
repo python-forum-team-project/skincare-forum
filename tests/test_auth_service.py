@@ -40,23 +40,25 @@ class Token_Should(unittest.TestCase):
 
     @patch('services.auth_service.create_session', return_value=('session-id', None))
     def test_returnsUserAndSessionId_fromCreatedToken(self, mock_create):
-        token, error = auth_service.create_token(4)
+        token, error = auth_service.create_token(4, 'hashed-password')
 
         self.assertIsNone(error)
         assert isinstance(token, str)
         self.assertEqual((4, 'session-id'), auth_service.get_session_from_token(token))
         self.assertEqual(4, mock_create.call_args.args[0])
+        self.assertEqual('hashed-password', mock_create.call_args.args[2])
 
     @patch('services.auth_service.create_session', return_value=('session-id', None))
     def test_setsSubjectSessionIdAndExpiration(self, mock_create):
         before = datetime.now(timezone.utc)
-        token, error = auth_service.create_token(4)
+        token, error = auth_service.create_token(4, 'hashed-password')
         after = datetime.now(timezone.utc)
 
         assert isinstance(token, str)
         payload = jwt.decode(token, TEST_SECRET, algorithms=['HS256'])
 
         self.assertIsNone(error)
+        self.assertEqual({'sub', 'jti', 'exp'}, set(payload))
         self.assertEqual('4', payload['sub'])
         self.assertEqual('session-id', payload['jti'])
         self.assertEqual(payload['exp'], int(mock_create.call_args.args[1].timestamp()))
@@ -122,7 +124,7 @@ class Token_Should(unittest.TestCase):
     @patch('services.auth_service.create_session', return_value=(None, 'session_failed'))
     def test_returnsSessionError_withoutSigningToken(self, mock_create):
         with patch('services.auth_service.jwt.encode') as mock_encode:
-            self.assertEqual((None, 'session_failed'), auth_service.create_token(4))
+            self.assertEqual((None, 'session_failed'), auth_service.create_token(4, 'hashed-password'))
 
         mock_create.assert_called_once()
         mock_encode.assert_not_called()

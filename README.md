@@ -61,6 +61,7 @@ if (-not (Test-Path -LiteralPath '.env')) {
 | Authentication | Set distinct, random values for `JWT_SECRET` and `SESSION_SECRET`. `JWT_EXPIRE_MINUTES` defaults to 30. |
 | Browser cookies | Use `COOKIE_SECURE=False` for local HTTP and `COOKIE_SECURE=True` for an HTTPS deployment. |
 | Verification emails | Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_EMAIL`, and `SMTP_PASSWORD` for an SMTP account that supports STARTTLS. Set `APP_BASE_URL` to the address users open in their browser, for example `http://127.0.0.1:8000` locally. `EMAIL_VERIFICATION_EXPIRE_MINUTES` defaults to 60. |
+| Password recovery | Uses the same SMTP settings and `APP_BASE_URL`. `PASSWORD_RESET_EXPIRE_MINUTES` defaults to 30. |
 | Profile pictures | Set `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, and `CLOUDINARY_AVATAR_PREFIX` to enable uploads. Use a different prefix for each development or deployment environment that shares a Cloudinary account. |
 
 Generate a secret with `python -c "import secrets; print(secrets.token_hex(32))"`. Run it twice to get two different values. Keep the real secrets in `.env` or in your hosting environment and keep `.env` out of Git.
@@ -95,6 +96,8 @@ In PyCharm, use the `.venv` interpreter and the repository root as the working d
 
 Use the same hostname in your browser and in `APP_BASE_URL` to keep session cookies and verification links consistent.
 
+On the Login page, choose **Forgot your password?** to request a reset link for a verified email address. Reset links use single-use tokens stored as hashes. A successful reset ends all existing sessions and sends a password reset notification email.
+
 For a browser check, register, follow the link in your email, and sign in. Open **Profile** to edit your details, change your password, or manage your picture. Your username stays fixed. Use an account with the `admin` or `owner` role to open **Admin Panel**.
 
 If the home page reports a database connection error, check that MariaDB is running and that the connection settings in `.env` match your database. If registration fails to send email, check the SMTP settings and use the correct browser address in `APP_BASE_URL`.
@@ -106,6 +109,8 @@ If the home page reports a database connection error, check that MariaDB is runn
 3. Send `POST /users/login`. In Swagger, choose **Authorize** and paste the returned `access_token`.
 4. Send `GET /users/me` to read your profile. For a profile picture, send `POST /users/me/avatar` with the image in the multipart field `file`.
 5. Send `POST /users/logout` with the Bearer token to end the API session.
+
+For password recovery, send `POST /users/forgot-password` with `email`. Then send `POST /users/reset-password` with the emailed `token`, `new_password`, and `confirm_password`.
 
 Browser login uses an HttpOnly cookie and state-changing HTML forms use CSRF tokens. A browser without the original verification session can open and use the email verification link.
 
@@ -130,7 +135,7 @@ GitHub Actions checks overall coverage. The commands above check the assignment'
 
 The diagram shows the original forum relationships. See the [current SQL schema](sql/shema_with_seed_data_v1.sql)
 
-![Forum database relationship diagram](sql/Shema_Diagram.jpg)
+![Forum database relationship diagram](sql/Shema_Diagram.png)
 
 ## Contributors
 

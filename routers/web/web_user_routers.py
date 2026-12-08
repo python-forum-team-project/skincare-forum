@@ -1,21 +1,20 @@
-from fastapi import APIRouter, Request, Query, HTTPException, UploadFile, File
+from fastapi import APIRouter, Request, Query, HTTPException, UploadFile, File, Form
 from fastapi.templating import Jinja2Templates
 from fastapi.responses import HTMLResponse, RedirectResponse
-from services.users_service import login, get_user_profile, self_delete_user, update_user_profile, admin_search_users, admin_set_blocked, admin_set_role, admin_delete_user, create_pending_registration, verify_registration, resend_verification_email
-from data.models.user import UserCreate, LoginData, UserUpdate, PasswordUpdate, EmailResend
-from fastapi import Form
+from services.users_service import login, get_user_profile, self_delete_user, update_user_profile, admin_search_users, admin_set_blocked, admin_set_role, admin_delete_user, create_pending_registration, verify_registration, resend_verification_email, check_admin_avatar_access, change_password, get_admin_user_profile, EMAIL_VERIFICATION_EXPIRE_MINUTES, forgot_password, reset_password, is_password_reset_token_valid
+from data.models.user import UserCreate, LoginData, UserUpdate, PasswordUpdate, EmailResend, ResetPassword, ForgotPassword
 from pydantic import ValidationError
 from services.auth_service import create_token, EXPIRE_MINUTES, get_session_from_token
 from common.auth import get_current_admin, get_web_current_user
 from common.csrf import csrf_context, verify_csrf
 from common.permissions import can_create_topic
 from services.avatar_service import save_avatar, delete_avatar
-from services.users_service import check_admin_avatar_access, change_password, get_admin_user_profile, EMAIL_VERIFICATION_EXPIRE_MINUTES
 from services.email_service import get_pending_registration, get_check_email_registration
 from services.sessions_service import delete_session, get_online_user_ids, get_last_active_times
 from services.topics_service import get_user_topics
 from services.replies_service import get_admin_replies_by_author
 from os import environ
+from common.errors import PASSWORD_RESET_HEADERS
 
 COOKIE_SECURE = environ.get('COOKIE_SECURE', 'False').lower() == 'true'
 
@@ -176,6 +175,7 @@ def login_user(request: Request, username: str = Form(...), password: str = Form
 
     try:
         login_data = LoginData(username=username, password=password)
+
     except ValidationError:
         return templates.TemplateResponse(request=request, name='login.html',
                                           context={'error': 'Invalid login data', 'current_user': None, 'csrf_token': csrf_token}, status_code=422)
@@ -186,14 +186,19 @@ def login_user(request: Request, username: str = Form(...), password: str = Form
         return templates.TemplateResponse(request=request, name='login.html',
                                           context={'error': 'Invalid username or password', 'current_user': None, 'csrf_token': csrf_token}, status_code=401)
 
-    token, _ = create_token(logged_or_not.user_id)
+    logged_user, password_hash = logged_or_not
+
+    token, error = create_token(logged_user.user_id, password_hash)
+
+    if error == 'invalid_credentials':
+        return templates.TemplateResponse(request=request, name='login.html',
+                                          context={'error': 'Invalid username or password', 'current_user': None, 'csrf_token': csrf_token}, status_code=401)
 
     if token is None:
         return templates.TemplateResponse(request=request, name='login.html',
-                                          context={'error': 'Could not create session', 'current_user': None,
-                                                   'csrf_token': csrf_token}, status_code=500)
+                                          context={'error': 'Could not create session', 'current_user': None, 'csrf_token': csrf_token}, status_code=500)
 
-    response = RedirectResponse(url='/',status_code=303)
+    response = RedirectResponse(url='/', status_code=303)
     response.set_cookie(key='access_token', value=token, httponly=True, secure=COOKIE_SECURE, samesite='lax', max_age=EXPIRE_MINUTES * 60)
 
     return response
@@ -291,10 +296,11 @@ def delete_user(request: Request, username: str = Form(...), password: str = For
 
     try:
         confirmed_user = login(LoginData(username=username, password=password))
+
     except ValidationError:
         confirmed_user = None
 
-    if confirmed_user is None or confirmed_user.user_id != current_user.user_id:
+    if confirmed_user is None or confirmed_user[0].user_id != current_user.user_id:
         return templates.TemplateResponse(request=request, name='profile.html',
                                           context={'error': 'Invalid username or password', 'current_user': current_user, 'profile': profile}, status_code=401)
 
@@ -675,3 +681,83 @@ def remove_profile_avatar(request: Request, csrf_token: str = Form(...)):
         request.session['success_message'] = 'Avatar deleted successfully'
 
     return RedirectResponse(url='/profile', status_code=303)
+
+
+@web_user_router.get('/forgot-password', response_class=HTMLResponse)
+def forgot_password_page(request: Request):
+    error = request.session.pop('password_reset_error', None)
+    message = request.session.pop('password_reset_message', None)
+
+    return templates.TemplateResponse(request=request, name='forgot_password.html',
+                                      context={'current_user': None, 'error': error, 'message': message}, headers=PASSWORD_RESET_HEADERS)
+
+
+@web_user_router.post('/forgot-password')
+def forgot_user_password(request: Request, email: str = Form(...), csrf_token: str = Form(...)):
+    try:
+        verify_csrf(request, csrf_token)
+
+    except HTTPException as error:
+        error.headers = PASSWORD_RESET_HEADERS
+        raise
+
+    try:
+        data = ForgotPassword(email=email)
+
+    except ValidationError:
+        request.session['password_reset_error'] = 'Invalid email address.'
+        return RedirectResponse(url='/forgot-password', status_code=303, headers=PASSWORD_RESET_HEADERS)
+
+    forgot_password(data)
+
+    request.session['password_reset_message'] = 'If an account exists with this email address, a password reset link has been sent.'
+
+    return RedirectResponse(url='/forgot-password', status_code=303, headers=PASSWORD_RESET_HEADERS)
+
+
+@web_user_router.get('/reset-password', response_class=HTMLResponse)
+def reset_password_page(request: Request, token: str = ''):
+    if not is_password_reset_token_valid(token):
+        request.session['password_reset_error'] = 'Invalid, expired or already used password reset link.'
+        return RedirectResponse(url='/forgot-password', status_code=303, headers=PASSWORD_RESET_HEADERS)
+
+    return templates.TemplateResponse(request=request, name='reset_password.html',
+                                      context={'current_user': None, 'token': token, 'error': None}, headers=PASSWORD_RESET_HEADERS)
+
+
+@web_user_router.post('/reset-password')
+def reset_user_password(request: Request, token: str = Form(...), new_password: str = Form(...), confirm_password: str = Form(...), csrf_token: str = Form(...)):
+    try:
+        verify_csrf(request, csrf_token)
+
+    except HTTPException as error:
+        error.headers = PASSWORD_RESET_HEADERS
+        raise
+
+    if not is_password_reset_token_valid(token):
+        request.session['password_reset_error'] = 'Invalid, expired or already used password reset link.'
+        return RedirectResponse(url='/forgot-password', status_code=303, headers=PASSWORD_RESET_HEADERS)
+
+    try:
+        data = ResetPassword(token=token, new_password=new_password, confirm_password=confirm_password)
+
+    except ValidationError:
+        return templates.TemplateResponse(request=request, name='reset_password.html',
+                                          context={'current_user': None, 'token': token, 'error': 'Invalid password data.'}, status_code=422, headers=PASSWORD_RESET_HEADERS)
+
+    success, error = reset_password(data)
+
+    if not success:
+        if error == 'passwords_do_not_match':
+            return templates.TemplateResponse(request=request, name='reset_password.html',
+                                              context={'current_user': None, 'token': token, 'error': 'Passwords do not match.'}, status_code=400, headers=PASSWORD_RESET_HEADERS)
+
+        if error == 'invalid_token':
+            request.session['password_reset_error'] = 'Invalid, expired or already used password reset link.'
+            return RedirectResponse(url='/forgot-password', status_code=303, headers=PASSWORD_RESET_HEADERS)
+
+        raise HTTPException(status_code=500, detail='Password reset failed.')
+
+    request.session['password_success_message'] = 'Your password has been successfully reset. You can now log in with your new password.'
+
+    return RedirectResponse(url='/login', status_code=303, headers=PASSWORD_RESET_HEADERS)

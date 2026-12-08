@@ -8,9 +8,9 @@ from services.sessions_service import create_session
 
 load_dotenv()
 
-SECRET_KEY = environ["JWT_SECRET"]
-ALGORITHM = "HS256"
-EXPIRE_MINUTES = int(environ.get("JWT_EXPIRE_MINUTES", "30"))
+SECRET_KEY = environ['JWT_SECRET']
+ALGORITHM = 'HS256'
+EXPIRE_MINUTES = int(environ.get('JWT_EXPIRE_MINUTES', '30'))
 
 password_hasher = PasswordHash.recommended()
 
@@ -22,10 +22,10 @@ def verify_password(password: str, password_hash: str) -> bool:
     return password_hasher.verify(password, password_hash)
 
 
-def create_token(user_id: int) -> tuple[str | None, str | None]:
+def create_token(user_id: int, password_hash: str) -> tuple[str | None, str | None]:
     expires_at = datetime.now(timezone.utc).replace(microsecond=0) + timedelta(minutes=EXPIRE_MINUTES)
 
-    session_id, error = create_session(user_id, expires_at)
+    session_id, error = create_session(user_id, expires_at, password_hash)
 
     if error is not None:
         return None, error

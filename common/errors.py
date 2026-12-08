@@ -1,5 +1,7 @@
-# Hard coded ERRORS we ca use in our other files when performing checks
-
+from fastapi import Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.responses import JSONResponse
 
 
 CANNOT_LOCK_TOPIC = "Only admins can lock topics"
@@ -20,6 +22,21 @@ REPLY_NOT_FOUND = "Reply not found"
 LOGIN_REQUIRED = "Login required to view this topic"
 TOPIC_IS_PUBLIC = "This topic is public"
 USER_NOT_FOUND = "No such user was found"
-AUTHOR_IS_ALREADY_A_MEMBER = "The author of a private topic is already a mamber"
-ALREADY_A_MEMBER = "This user is already a mamber of this topic"
+AUTHOR_IS_ALREADY_A_MEMBER = "The author of a private topic is already a member"
+ALREADY_A_MEMBER = "This user is already a member of this topic"
 NOT_A_MEMBER = "This user is not a member of this topic"
+
+PASSWORD_RESET_HEADERS = {'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'}
+
+
+async def validation_exception_handler(request: Request, error: RequestValidationError):
+    path = request.url.path
+    root_path = request.scope.get('root_path', '').rstrip('/')
+
+    if root_path and path.startswith(root_path + '/'):
+        path = path[len(root_path):]
+
+    if path in ('/users/forgot-password', '/users/reset-password', '/forgot-password', '/reset-password'):
+        return JSONResponse(status_code=422, content={'detail': 'Invalid password recovery data.'}, headers=PASSWORD_RESET_HEADERS)
+
+    return await request_validation_exception_handler(request, error)

@@ -295,7 +295,7 @@ class WebEmailVerification_Should(unittest.TestCase):
         self.assertEqual(403, error.exception.status_code)
         mock_resend.assert_not_called()
 
-    def test_rendersLoginAndResendForms_withFlashMessages(self):
+    def test_rendersLoginWithRecoveryLinkAndFlashMessages(self):
         request = make_request()
         request.session['success_message'] = 'Please check your email.'
         request.session['error_message'] = 'Invalid email address.'
@@ -306,9 +306,9 @@ class WebEmailVerification_Should(unittest.TestCase):
 
         self.assertIn('Please check your email.', html)
         self.assertIn('Invalid email address.', html)
-        self.assertIn('name="csrf_token" value="test-csrf"', html.split('action="/resend-verification"', 1)[1])
-        self.assertLess(html.index('</form>', html.index('action="/login"')), html.index('action="/resend-verification"'))
-        self.assertIn("<summary>Didn't receive your verification email?</summary>", html)
+        self.assertIn('name="csrf_token" value="test-csrf"', html.split('action="/login"', 1)[1])
+        self.assertIn('href="/forgot-password"', html)
+        self.assertNotIn('action="/resend-verification"', html)
         self.assertNotIn('success_message', request.session)
         self.assertNotIn('error_message', request.session)
 
@@ -361,7 +361,7 @@ class WebLogin_Should(unittest.TestCase):
         mock_token.assert_not_called()
 
     def test_setsHttpOnlyCookie_whenLoginSucceeds(self, mock_login, mock_token, mock_template):
-        mock_login.return_value = make_user()
+        mock_login.return_value = (make_user(), 'hashed-password')
 
         response = web_user_routers.login_user(make_request(), 'test_user', 'password123', 'test-csrf')
 
@@ -372,10 +372,10 @@ class WebLogin_Should(unittest.TestCase):
         self.assertIn('HttpOnly', cookie)
         self.assertIn('SameSite=lax', cookie)
         self.assertIn(f'Max-Age={web_user_routers.EXPIRE_MINUTES * 60}', cookie)
-        mock_token.assert_called_once_with(4)
+        mock_token.assert_called_once_with(4, 'hashed-password')
 
     def test_setsSecureFlag_onlyWhenConfigured(self, mock_login, mock_token, mock_template):
-        mock_login.return_value = make_user()
+        mock_login.return_value = (make_user(), 'hashed-password')
 
         for secure in (False, True):
             with self.subTest(secure=secure), patch.object(web_user_routers, 'COOKIE_SECURE', secure):
@@ -393,7 +393,7 @@ class WebLogin_Should(unittest.TestCase):
         mock_token.assert_not_called()
 
     def test_returns500_whenSessionCannotBeCreated(self, mock_login, mock_token, mock_template):
-        mock_login.return_value = make_user()
+        mock_login.return_value = (make_user(), 'hashed-password')
         mock_token.return_value = (None, 'session_failed')
 
         web_user_routers.login_user(make_request(), 'test_user', 'password123', 'test-csrf')
@@ -405,6 +405,17 @@ class WebLogin_Should(unittest.TestCase):
 
         self.assertEqual(422, mock_template.call_args.kwargs['status_code'])
         mock_login.assert_not_called()
+
+    def test_returns401_whenPasswordChangedBeforeSessionCreation(self, mock_login, mock_token, mock_template):
+        mock_login.return_value = (make_user(), 'old-hash')
+        mock_token.return_value = (None, 'invalid_credentials')
+
+        web_user_routers.login_user(make_request(), 'test_user', 'password123', 'test-csrf')
+
+        response = mock_template.call_args.kwargs
+        self.assertEqual(401, response['status_code'])
+        self.assertNotIn('old-hash', str(response['context']))
+        mock_token.assert_called_once_with(4, 'old-hash')
 
     def test_rejectsInvalidCsrf_beforeLogin(self, mock_login, mock_token, mock_template):
         with self.assertRaises(HTTPException) as error:
@@ -670,7 +681,7 @@ class WebProfile_Should(unittest.TestCase):
     @patch('routers.web.web_user_routers.self_delete_user')
     @patch('routers.web.web_user_routers.login')
     def test_doesNotDelete_whenConfirmedUserIsAnotherAccount(self, mock_login, mock_delete):
-        mock_login.return_value = make_user(user_id=7)
+        mock_login.return_value = (make_user(user_id=7), 'hashed-password')
 
         web_user_routers.delete_user(self.request, 'other_user', 'password123', 'test-csrf')
 
@@ -689,7 +700,7 @@ class WebProfile_Should(unittest.TestCase):
     @patch('routers.web.web_user_routers.self_delete_user', return_value=True)
     @patch('routers.web.web_user_routers.login')
     def test_deletesCookie_whenOwnAccountIsDeactivated(self, mock_login, mock_delete):
-        mock_login.return_value = self.user
+        mock_login.return_value = (self.user, 'hashed-password')
 
         response = web_user_routers.delete_user(self.request, 'test_user', 'password123', 'test-csrf')
 
@@ -701,7 +712,7 @@ class WebProfile_Should(unittest.TestCase):
     @patch('routers.web.web_user_routers.self_delete_user', return_value=False)
     @patch('routers.web.web_user_routers.login')
     def test_redirectsToProfile_whenDeactivationFails(self, mock_login, mock_delete):
-        mock_login.return_value = self.user
+        mock_login.return_value = (self.user, 'hashed-password')
 
         response = web_user_routers.delete_user(self.request, 'test_user', 'password123', 'test-csrf')
 
@@ -713,7 +724,7 @@ class WebProfile_Should(unittest.TestCase):
     def test_showsDeactivationError_onceOnOwnerProfile(self, mock_login, mock_delete):
         owner = make_user(role='owner')
         self.mock_user.return_value = owner
-        mock_login.return_value = owner
+        mock_login.return_value = (owner, 'hashed-password')
 
         response = web_user_routers.delete_user(self.request, 'test_user', 'password123', 'test-csrf')
         web_user_routers.user_profile(self.request)

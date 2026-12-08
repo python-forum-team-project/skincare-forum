@@ -120,3 +120,13 @@ class EmailVerification(BaseModel):
 
 class EmailResend(BaseModel):
     email: EmailStr
+
+
+class ForgotPassword(BaseModel):
+    email: EmailStr
+
+
+class ResetPassword(BaseModel):
+    token: str = Field(min_length=43, max_length=43)
+    new_password: str = Field(min_length=8, max_length=128)
+    confirm_password: str = Field(min_length=8, max_length=128)
