@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link href="{{ url_for('static', path='/css/styles.css') }}" type="text/css" rel="stylesheet">
+    {% from 'macros.html' import load_header, load_footer, load_favicon %}
+    {{ load_favicon() }}
+    <title>SkinCare Forum - User Activity</title>
+</head>
+<body>
+    {{ load_header(current_user, csrf_token) }}
+
+    <main class="profile-page">
+        <h1>User Activity</h1>
+        <p><a href="/admin/users">Back to Admin Panel</a></p>
+
+        <section class="profile-details" aria-label="User Information">
+            {% if user.avatar_url %}
+                <img class="profile-avatar" src="{{ user.avatar_url }}" alt="Profile photo">
+            {% else %}
+                <img class="profile-avatar profile-avatar-fallback" src="/static/images/default-avatar.png" alt="Default profile picture">
+            {% endif %}
+            <div>
+                <p><strong>{{ user.first_name }} {{ user.last_name }}</strong></p>
+                <p><strong>User ID:</strong> {{ user.user_id }}</p>
+                <p><strong>Username:</strong> {{ user.username }}</p>
+                <p><strong>Email:</strong> {{ user.email }}
+                    {% if user.is_deleted %}
+                        <small>&mdash;</small>
+                    {% elif user.is_email_verified %}
+                        <small class="status-active">Verified</small>
+                    {% else %}
+                        <small class="status-unverified">Unverified</small>
+                    {% endif %}
+                </p>
+                <p><strong>Role:</strong> {{ user.role_name | capitalize }}</p>
+                <p><strong>Status:</strong>
+                    {% if user.is_deleted %}
+                        <span class="post-status">Deleted</span>
+                    {% elif user.is_blocked %}
+                        <span class="post-status">Blocked</span>
+                    {% else %}
+                        <span class="status-active">Active</span>
+                    {% endif %}
+                    {% if not user.is_deleted and not user.is_blocked and user.user_id in online_user_ids %}
+                        <small class="status-active">Online</small>
+                    {% else %}
+                        <small>Offline</small>
+                    {% endif %}
+                </p>
+                <p><strong>Last Active (UTC):</strong>
+                    {% if last_active_at %}
+                        {{ last_active_at.strftime('%d.%m.%Y %H:%M') }}
+                    {% else %}
+                        Never
+                    {% endif %}
+                </p>
+            </div>
+        </section>
+
+        <section class="profile-settings profile-setting">
+            <h2>Topics ({{ topics | length }})</h2>
+            {% if topics %}
+                <ul>
+                    {% for topic in topics %}
+                        <li>
+                            #{{ topic.id }} <a href="/forum/topics/{{ topic.id }}">{{ topic.title }}</a>
+                            <p class="post-info">{{ topic.created_at.strftime('%d.%m.%Y %H:%M') }}
+                                · {{ topic.reply_count }} {{ 'reply' if topic.reply_count == 1 else 'replies' }}
+                                {% if topic.is_private %}<span class="badge">Private</span>{% endif %}
+                                {% if topic.is_locked %}<span class="badge badge-locked">Locked</span>{% endif %}
+                            </p>
+                        </li>
+                    {% endfor %}
+                </ul>
+            {% else %}
+                <p>This user hasn't created any topics yet.</p>
+            {% endif %}
+        </section>
+
+        <section class="profile-settings profile-setting">
+            <h2>Replies ({{ replies | length }})</h2>
+            {% if replies %}
+                <ul>
+                    {% for reply, topic_title in replies %}
+                        <li>
+                            #{{ reply.reply_id }} <a href="/forum/topics/{{ reply.topic_id }}">{{ topic_title }}</a>
+                            <p class="post-info">{{ reply.created_at.strftime('%d.%m.%Y %H:%M') }}</p>
+                            <p>{{ reply.content | truncate(160) }}</p>
+                        </li>
+                    {% endfor %}
+                </ul>
+            {% else %}
+                <p>This user hasn't posted any replies yet.</p>
+            {% endif %}
+        </section>
+    </main>
+
+    {{ load_footer() }}
+</body>
+</html>

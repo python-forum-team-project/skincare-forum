@@ -74,6 +74,14 @@ def get_by_author(author_id):
     data = read_query(sql, (author_id,))
     return [Reply.from_query_result(*row) for row in data]
 
+def get_admin_replies_by_author(user_id: int) -> list[tuple[Reply, str]]:
+    rows = read_query('''SELECT r.reply_id, r.topic_id, r.author_id, r.content, r.created_at, t.title FROM replies r JOIN topics t ON t.topic_id = r.topic_id WHERE r.author_id = ? ORDER BY r.created_at DESC, r.reply_id DESC''',
+                      (user_id,)
+                      )
+
+    return [(Reply.from_query_result(*row[:-1]), row[-1]) for row in rows]
+
+
 def belongs_to_topic(reply_id, topic_id):
     sql = '''
     SELECT 1

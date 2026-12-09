@@ -38,6 +38,18 @@ class Main_Should(unittest.TestCase):
         self.assertEqual('test-session-secret', middleware.kwargs['secret_key'])
         self.assertEqual('lax', middleware.kwargs['same_site'])
 
+    def test_setsSessionCookieSecurity_fromEnvironment(self):
+        main_path = Path(__file__).resolve().parents[1] / 'main.py'
+
+        for value, expected in (('TrUe', True), ('False', False)):
+            with self.subTest(value=value), patch.dict('os.environ', {
+                'SESSION_SECRET': 'test-session-secret', 'COOKIE_SECURE': value
+            }):
+                app = run_path(str(main_path))['app']
+                middleware = next(item for item in app.user_middleware if item.cls is SessionMiddleware)
+
+                self.assertEqual(expected, middleware.kwargs['https_only'])
+
     @patch.dict('os.environ', {'SESSION_SECRET': 'test-session-secret'})
     @patch('uvicorn.run')
     def test_startsServer_whenRunAsScript(self, mock_run):

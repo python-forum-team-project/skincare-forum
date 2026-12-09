@@ -188,3 +188,21 @@ class CanDeleteReply_Should(unittest.TestCase):
 
     def test_returnsFalse_whenNoUser(self):
         self.assertFalse(permissions.can_delete_reply(None, make_reply()))
+
+
+class CanRemoveMember_Should(unittest.TestCase):
+
+    def test_memberCanLeaveLockedTopic(self):
+        member = make_user(user_id=5)
+        topic = make_topic(author_id=4, is_locked=True)
+
+        self.assertTrue(permissions.can_remove_member(member, topic, 5))
+        self.assertFalse(permissions.can_remove_member(member, topic, 6))
+
+    def test_onlyAdminCanRemoveAnotherMemberFromLockedTopic(self):
+        author = make_user(user_id=4)
+        admin = make_user(user_id=9, role=Role.ADMIN)
+        topic = make_topic(author_id=4, is_locked=True)
+
+        self.assertFalse(permissions.can_remove_member(author, topic, 5))
+        self.assertTrue(permissions.can_remove_member(admin, topic, 5))

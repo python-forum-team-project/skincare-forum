@@ -74,8 +74,4 @@ def can_manage_members(user: User, topic: Topic) -> bool:
     return user.is_admin() or (user.user_id == topic.author_id and not user.is_blocked and not topic.is_locked)
 
 def can_remove_member(user: User, topic: Topic, target_user_id: int) -> bool:
-    return user.is_admin() or (user.user_id == topic.author_id and not user.is_blocked and not topic.is_locked) or user.user_id == target_user_id
-
-
-def can_remove_member(user: User, topic: Topic, target_user_id: int) -> bool:
     return can_manage_members(user, topic) or user.user_id == target_user_id

@@ -1,14 +1,14 @@
 import unittest
+from http.cookies import SimpleCookie
 from io import BytesIO
 from unittest.mock import AsyncMock, Mock, patch
 from fastapi import FastAPI, HTTPException, UploadFile
 from fastapi.security import HTTPAuthorizationCredentials
-from mariadb import IntegrityError
 
 with patch.dict('os.environ', {'JWT_SECRET': 'test-secret'}):
     from routers.api import user_routers
     from routers.web import web_user_routers
-from data.models.user import User, UserCreate, UserUpdate, LoginData, BlockUpdate, RoleUpdate, PasswordUpdate
+from data.models.user import User, UserCreate, UserUpdate, LoginData, BlockUpdate, RoleUpdate, PasswordUpdate, EmailVerification, EmailResend
 
 
 def make_user(role='user'):
@@ -17,25 +17,62 @@ def make_user(role='user'):
 
 class RegisterUser_Should(unittest.TestCase):
 
-    @patch('routers.api.user_routers.register')
-    def test_returnsNewId_whenRegistrationSucceeds(self, mock_register):
+    @patch('routers.api.user_routers.create_pending_registration', return_value=(True, None))
+    def test_returnsMessage_whenPendingRegistrationIsCreated(self, mock_register):
         data = UserCreate(first_name='Test', last_name='User', email='test@example.com',
                           username='test_user', password='password123')
-        mock_register.return_value = 4
-
-        self.assertEqual({'user_id': 4}, user_routers.register_user(data))
+        self.assertEqual({'message': 'Please check your email to complete your registration'},
+                         user_routers.register_user(data))
         mock_register.assert_called_once_with(data)
 
-    @patch('routers.api.user_routers.register')
-    def test_raises409_whenUsernameOrEmailExists(self, mock_register):
+    @patch('routers.api.user_routers.create_pending_registration')
+    def test_raisesExpectedError_whenRegistrationFails(self, mock_register):
         data = UserCreate(first_name='Test', last_name='User', email='test@example.com',
                           username='test_user', password='password123')
-        mock_register.return_value = None
+        cases = (('existing_user', 409), ('pending_registration', 409), ('email_failed', 503), ('unknown', 500))
 
-        with self.assertRaises(HTTPException) as error:
-            user_routers.register_user(data)
+        for service_error, status in cases:
+            with self.subTest(service_error=service_error):
+                mock_register.return_value = (False, service_error)
+                with self.assertRaises(HTTPException) as error:
+                    user_routers.register_user(data)
 
-        self.assertEqual(409, error.exception.status_code)
+                self.assertEqual(status, error.exception.status_code)
+
+
+class EmailVerification_Should(unittest.TestCase):
+
+    @patch('routers.api.user_routers.verify_registration', return_value=(7, None))
+    def test_returnsUserId_whenEmailIsVerified(self, mock_verify):
+        data = EmailVerification(token='a' * 43)
+
+        self.assertEqual({'user_id': 7, 'message': 'Email successfully verified. You can now log in.'},
+                         user_routers.verify_email(data))
+        mock_verify.assert_called_once_with(data.token)
+
+    @patch('routers.api.user_routers.verify_registration')
+    def test_raisesExpectedError_whenVerificationFails(self, mock_verify):
+        data = EmailVerification(token='a' * 43)
+
+        for service_error, status in (('invalid_token', 400), ('existing_user', 409), ('unknown', 500)):
+            with self.subTest(service_error=service_error):
+                mock_verify.return_value = (None, service_error)
+                with self.assertRaises(HTTPException) as error:
+                    user_routers.verify_email(data)
+
+                self.assertEqual(status, error.exception.status_code)
+
+    @patch('routers.api.user_routers.resend_verification_email')
+    def test_returnsSameMessage_regardlessOfResendResult(self, mock_resend):
+        data = EmailResend(email='test@example.com')
+        expected = {'message': 'If a pending registration exists, a verification email will be sent when available'}
+
+        for result in ((True, None), (False, 'registration_not_found'), (False, 'resend_not_available'), (False, 'email_failed')):
+            with self.subTest(result=result):
+                mock_resend.return_value = result
+                self.assertEqual(expected, user_routers.resend_verification(data))
+
+        mock_resend.assert_called_with('test@example.com')
 
 
 @patch('routers.api.user_routers.create_token')
@@ -44,14 +81,14 @@ class LoginUser_Should(unittest.TestCase):
 
     def test_returnsBearerToken_whenCredentialsAreValid(self, mock_login, mock_token):
         data = LoginData(username='test_user', password='password123')
-        mock_login.return_value = make_user()
+        mock_login.return_value = (make_user(), 'hashed-password')
         mock_token.return_value = ('test-token', None)
 
         result = user_routers.login_user(data)
 
         self.assertEqual({'access_token': 'test-token', 'token_type': 'bearer'}, result)
         mock_login.assert_called_once_with(data)
-        mock_token.assert_called_once_with(4)
+        mock_token.assert_called_once_with(4, 'hashed-password')
 
     def test_raises401_whenCredentialsAreInvalid(self, mock_login, mock_token):
         mock_login.return_value = None
@@ -62,18 +99,8 @@ class LoginUser_Should(unittest.TestCase):
         self.assertEqual(401, error.exception.status_code)
         mock_token.assert_not_called()
 
-    def test_raises409_whenUserAlreadyHasSession(self, mock_login, mock_token):
-        mock_login.return_value = make_user()
-        mock_token.return_value = (None, 'already_logged_in')
-
-        with self.assertRaises(HTTPException) as error:
-            user_routers.login_user(LoginData(username='test_user', password='password123'))
-
-        self.assertEqual(409, error.exception.status_code)
-        self.assertEqual('User is already logged in', error.exception.detail)
-
     def test_raises500_whenSessionCannotBeCreated(self, mock_login, mock_token):
-        mock_login.return_value = make_user()
+        mock_login.return_value = (make_user(), 'hashed-password')
         mock_token.return_value = (None, 'session_failed')
 
         with self.assertRaises(HTTPException) as error:
@@ -81,45 +108,57 @@ class LoginUser_Should(unittest.TestCase):
 
         self.assertEqual(500, error.exception.status_code)
 
+    def test_raises401_whenPasswordChangedBeforeSessionCreation(self, mock_login, mock_token):
+        mock_login.return_value = (make_user(), 'old-hash')
+        mock_token.return_value = (None, 'invalid_credentials')
+
+        with self.assertRaises(HTTPException) as error:
+            user_routers.login_user(LoginData(username='test_user', password='password123'))
+
+        self.assertEqual(401, error.exception.status_code)
+        self.assertEqual('Invalid username or password', error.exception.detail)
+        mock_token.assert_called_once_with(4, 'old-hash')
+
 
 @patch('services.auth_service.SECRET_KEY', 'test-secret-for-shared-session-tests')
 @patch('services.sessions_service.update_query')
-@patch('services.sessions_service.insert_query')
-@patch('routers.web.web_user_routers.templates')
-@patch('routers.web.web_user_routers.login', return_value=make_user())
-@patch('routers.api.user_routers.login', return_value=make_user())
+@patch('services.sessions_service._get_connection')
+@patch('routers.web.web_user_routers.login', return_value=(make_user(), 'hashed-password'))
+@patch('routers.api.user_routers.login', return_value=(make_user(), 'hashed-password'))
 class SharedLoginSession_Should(unittest.TestCase):
 
-    def test_bothLoginRoutesRejectSessionCreatedByOtherRoute(self, mock_api_login, mock_web_login,
-                                                             mock_templates, mock_insert, mock_update):
-        error = IntegrityError('Duplicate entry')
-        error.errno = 1062
+    def test_bothLoginRoutesCreateIndependentSessions(self, mock_api_login, mock_web_login, mock_connection, mock_update):
+        conn = mock_connection.return_value.__enter__.return_value
+        cursor = conn.cursor.return_value
+        cursor.fetchone.return_value = ('hashed-password', False)
         request = Mock()
         request.session = {'csrf_token': 'test-csrf'}
         data = LoginData(username='test_user', password='password123')
-        session_users = set()
 
-        def insert_session(sql, params):
-            user_id = params[0]
-            if user_id in session_users:
-                raise error
-            session_users.add(user_id)
-            return 1
-
-        mock_insert.side_effect = insert_session
-        self.assertEqual('bearer', user_routers.login_user(data)['token_type'])
-        web_user_routers.login_user(request, data.username, data.password, 'test-csrf')
-        self.assertEqual(409, mock_templates.TemplateResponse.call_args.kwargs['status_code'])
-
-        session_users.clear()
+        api_login = user_routers.login_user(data)
         response = web_user_routers.login_user(request, data.username, data.password, 'test-csrf')
-        self.assertEqual(303, response.status_code)
-        self.assertIn('access_token=', response.headers['set-cookie'])
-        with self.assertRaises(HTTPException) as duplicate:
-            user_routers.login_user(data)
 
-        self.assertEqual(409, duplicate.exception.status_code)
-        self.assertEqual([4, 4, 4, 4], [call.args[1][0] for call in mock_insert.call_args_list])
+        self.assertEqual('bearer', api_login['token_type'])
+        self.assertEqual(303, response.status_code)
+        web_token = SimpleCookie(response.headers['set-cookie'])['access_token'].value
+        api_session = user_routers.get_session_from_token(api_login['access_token'])
+        web_session = user_routers.get_session_from_token(web_token)
+
+        api_lock, first_cleanup, api_insert, web_lock, second_cleanup, web_insert = cursor.execute.call_args_list
+        self.assertIn('FOR UPDATE', api_lock.args[0])
+        self.assertEqual(api_lock, web_lock)
+        self.assertEqual(2, conn.commit.call_count)
+        self.assertEqual(api_session, api_insert.args[1][:2])
+        self.assertEqual(web_session, web_insert.args[1][:2])
+        self.assertEqual(4, api_session[0])
+        self.assertEqual(4, web_session[0])
+        self.assertNotEqual(api_session[1], web_session[1])
+        first_activity, second_activity = mock_update.call_args_list
+        for call in (first_cleanup, second_cleanup):
+            self.assertIn('WHERE user_id = ? AND expires_at <= UTC_TIMESTAMP()', call.args[0])
+            self.assertEqual((4,), call.args[1])
+        self.assertEqual(api_session, first_activity.args[1])
+        self.assertEqual(web_session, second_activity.args[1])
 
 
 @patch('routers.api.user_routers.delete_session')
@@ -158,14 +197,18 @@ class TerminatedSession_Should(unittest.TestCase):
     @patch('services.sessions_service.update_query', return_value=1)
     @patch('services.sessions_service.read_query')
     @patch('common.auth.get_user_by_id', return_value=make_user())
-    @patch('services.auth_service.create_session', return_value=('session-id', None))
+    @patch('services.auth_service.create_session', side_effect=[('first-session', None), ('second-session', None)])
     @patch('services.auth_service.SECRET_KEY', 'test-secret-for-shared-session-tests')
-    def test_rejectsToken_afterLoggingOut(self, mock_create, mock_get, mock_read, mock_update):
-        token, error = user_routers.create_token(4)
+    def test_rejectsOnlyTheTokenThatLoggedOut(self, mock_create, mock_get, mock_read, mock_update):
+        token, error = user_routers.create_token(4, 'hashed-password')
+        other_token, other_error = user_routers.create_token(4, 'hashed-password')
         self.assertIsNone(error)
+        self.assertIsNone(other_error)
         assert isinstance(token, str)
+        assert isinstance(other_token, str)
         credentials = HTTPAuthorizationCredentials(scheme='Bearer', credentials=token)
-        mock_read.side_effect = [[('session-id',)], []]
+        other_credentials = HTTPAuthorizationCredentials(scheme='Bearer', credentials=other_token)
+        mock_read.side_effect = [[('first-session',)], [], [('second-session',)]]
 
         self.assertEqual(make_user(), user_routers.get_current_user(credentials))
         self.assertEqual({'message': 'Successfully logged out'}, user_routers.logout_user(credentials))
@@ -174,9 +217,14 @@ class TerminatedSession_Should(unittest.TestCase):
             user_routers.get_current_user(credentials)
 
         self.assertEqual(401, rejected.exception.status_code)
-        mock_update.assert_called_with('DELETE FROM user_sessions WHERE user_id = ? AND session_id = ?',
-                                       (4, 'session-id'))
-        self.assertEqual(2, mock_update.call_count)
+        self.assertEqual(make_user(), user_routers.get_current_user(other_credentials))
+        first_seen, deleted, second_seen = mock_update.call_args_list
+        self.assertEqual((4, 'first-session'), first_seen.args[1])
+        self.assertEqual(('DELETE FROM user_sessions WHERE user_id = ? AND session_id = ?', (4, 'first-session')),
+                         deleted.args)
+        self.assertEqual((4, 'second-session'), second_seen.args[1])
+        self.assertEqual([(4, 'first-session'), (4, 'first-session'), (4, 'second-session')],
+                         [call.args[1] for call in mock_read.call_args_list])
 
 
 class OnlineUsers_Should(unittest.TestCase):

@@ -12,3 +12,5 @@ itsdangerous
 cloudinary
 Pillow
 coverage
+starlette
+groq==1.7.0

@@ -1,10 +1,13 @@
 import unittest
+from datetime import datetime
 from io import BytesIO
-from unittest.mock import Mock, patch
-from fastapi import HTTPException, UploadFile
+from unittest.mock import AsyncMock, Mock, patch
+from fastapi import FastAPI, HTTPException, UploadFile
 
 with patch.dict('os.environ', {'JWT_SECRET': 'test-secret'}):
     from routers.web import web_user_routers
+from data.models.topics import TopicListItem
+from data.models.reply import Reply
 from data.models.user import User, UserProfile
 
 
@@ -22,25 +25,46 @@ def make_request():
 @patch('routers.web.web_user_routers.templates.TemplateResponse')
 class WebRegister_Should(unittest.TestCase):
 
+    @patch('routers.web.web_user_routers.get_pending_registration', return_value=None)
+    @patch('routers.web.web_user_routers.create_pending_registration', return_value=(True, None))
+    def test_clearsStalePendingRegistration_whenNewRecordIsUnavailable(self, mock_register, mock_pending, mock_template):
+        request = make_request()
+        request.session['pending_registration'] = {'id': 7, 'email': 'old@example.com'}
+        request.session['check_email_message'] = 'Old message'
+
+        response = web_user_routers.register_user(request, 'Test', 'User', 'test@example.com',
+                                                 'test_user', 'password123', 'test-csrf')
+
+        self.assertEqual('/check-email', response.headers['location'])
+        self.assertNotIn('pending_registration', request.session)
+        self.assertNotIn('check_email_message', request.session)
+        mock_pending.assert_called_once_with('test@example.com')
+
     def test_loadsRegistrationPage(self, mock_template):
         request = make_request()
+        request.session['error_message'] = 'Registration failed.'
 
         result = web_user_routers.register_page(request)
 
         self.assertEqual(mock_template.return_value, result)
         mock_template.assert_called_once_with(request=request, name='register.html',
-                                               context={'error': None, 'current_user': None})
+                                               context={'error': 'Registration failed.', 'current_user': None})
+        self.assertNotIn('error_message', request.session)
 
-    @patch('routers.web.web_user_routers.register', return_value=4)
-    def test_redirectsToLogin_whenRegistrationSucceeds(self, mock_register, mock_template):
-        response = web_user_routers.register_user(make_request(), 'Test', 'User', 'test@example.com',
+    @patch('routers.web.web_user_routers.get_pending_registration', return_value=(7, 60))
+    @patch('routers.web.web_user_routers.create_pending_registration', return_value=(True, None))
+    def test_redirectsToCheckEmail_whenRegistrationSucceeds(self, mock_register, mock_pending, mock_template):
+        request = make_request()
+        response = web_user_routers.register_user(request, 'Test', 'User', 'test@example.com',
                                                   'test_user', 'password123', 'test-csrf')
 
         self.assertEqual(303, response.status_code)
-        self.assertEqual('/login', response.headers['location'])
+        self.assertEqual('/check-email', response.headers['location'])
         self.assertEqual('test_user', mock_register.call_args[0][0].username)
+        mock_pending.assert_called_once_with('test@example.com')
+        self.assertEqual({'id': 7, 'email': 'test@example.com'}, request.session['pending_registration'])
 
-    @patch('routers.web.web_user_routers.register')
+    @patch('routers.web.web_user_routers.create_pending_registration')
     def test_returns422_whenRegistrationDataIsInvalid(self, mock_register, mock_template):
         web_user_routers.register_user(make_request(), 'Test', 'User', 'invalid-email',
                                       'test_user', 'password123', 'test-csrf')
@@ -48,14 +72,27 @@ class WebRegister_Should(unittest.TestCase):
         self.assertEqual(422, mock_template.call_args.kwargs['status_code'])
         mock_register.assert_not_called()
 
-    @patch('routers.web.web_user_routers.register', return_value=None)
-    def test_returns409_whenUsernameOrEmailExists(self, mock_register, mock_template):
-        web_user_routers.register_user(make_request(), 'Test', 'User', 'test@example.com',
-                                      'test_user', 'password123', 'test-csrf')
+    @patch('routers.web.web_user_routers.create_pending_registration')
+    def test_redirectsToRegister_withErrorWhenRegistrationFails(self, mock_register, mock_template):
+        cases = (
+            ('existing_user', 'Username or email already exists.'),
+            ('pending_registration', 'Registration is already pending. Please check your email.'),
+            ('email_failed', 'Unable to send verification email. Please try again.'),
+            ('unknown', 'Registration failed.'),
+        )
 
-        self.assertEqual(409, mock_template.call_args.kwargs['status_code'])
+        for service_error, message in cases:
+            with self.subTest(service_error=service_error):
+                request = make_request()
+                mock_register.return_value = (False, service_error)
+                response = web_user_routers.register_user(request, 'Test', 'User', 'test@example.com',
+                                                          'test_user', 'password123', 'test-csrf')
 
-    @patch('routers.web.web_user_routers.register')
+                self.assertEqual(303, response.status_code)
+                self.assertEqual('/register', response.headers['location'])
+                self.assertEqual(message, request.session['error_message'])
+
+    @patch('routers.web.web_user_routers.create_pending_registration')
     def test_rejectsInvalidCsrf_beforeRegistration(self, mock_register, mock_template):
         with self.assertRaises(HTTPException) as error:
             web_user_routers.register_user(make_request(), 'Test', 'User', 'test@example.com',
@@ -63,6 +100,263 @@ class WebRegister_Should(unittest.TestCase):
 
         self.assertEqual(403, error.exception.status_code)
         mock_register.assert_not_called()
+
+
+class CheckEmail_Should(unittest.TestCase):
+
+    @patch('services.email_service.get_pending_registration')
+    def test_redirectsToRegister_whenSessionHasNoPendingRegistration(self, mock_pending):
+        response = web_user_routers.check_email_page(make_request())
+
+        self.assertEqual('/register', response.headers['location'])
+        mock_pending.assert_not_called()
+
+    @patch('services.email_service.get_pending_registration')
+    def test_clearsExpiredOrReplacedRegistration(self, mock_pending):
+        for registration in (None, (8, 60)):
+            with self.subTest(registration=registration):
+                request = make_request()
+                request.session['pending_registration'] = {'id': 7, 'email': 'test@example.com'}
+                mock_pending.return_value = registration
+
+                response = web_user_routers.check_email_page(request)
+
+                self.assertEqual('/register', response.headers['location'])
+                self.assertNotIn('pending_registration', request.session)
+
+    @patch('routers.web.web_user_routers.EMAIL_VERIFICATION_EXPIRE_MINUTES', 45)
+    @patch('routers.web.web_user_routers.resend_verification_email')
+    @patch('services.email_service.get_pending_registration')
+    def test_rendersCheckEmailWithoutCountdown_whenPageIsRefreshed(self, mock_pending, mock_resend):
+        request = make_request()
+        request.scope = {'type': 'http'}
+        request.url_for.return_value = '/static/css/styles.css'
+        request.session['pending_registration'] = {'id': 7, 'email': 'test@example.com'}
+        mock_pending.side_effect = [(7, 60), (7, 0)]
+
+        for seconds in (60, 0):
+            with self.subTest(seconds=seconds):
+                response = web_user_routers.check_email_page(request)
+                html = response.body.decode()
+
+                self.assertIn('<strong>test@example.com</strong>', html)
+                self.assertIn('The verification link is valid for 45 minutes.', html)
+                self.assertIn('class="button-link" href="/login">Back to Login</a>', html)
+                self.assertIn('<form action="/check-email/resend" method="post">', html)
+                self.assertIn('<button type="submit">Resend verification email</button>', html)
+                self.assertIn('Wrong email address?', html)
+                self.assertNotIn('data-seconds', html)
+                self.assertNotIn('verification-countdown.js', html)
+                self.assertIn('name="csrf_token" value="test-csrf"', html)
+                self.assertNotIn('name="email"', html)
+                self.assertEqual('no-store', response.headers['cache-control'])
+
+        mock_resend.assert_not_called()
+        self.assertEqual({'id': 7, 'email': 'test@example.com'}, request.session['pending_registration'])
+
+    @patch('routers.web.web_user_routers.resend_verification_email', return_value=(True, None))
+    @patch('services.email_service.get_pending_registration', return_value=(7, 0))
+    def test_resendsOnlyForPendingRegistrationInSession(self, mock_pending, mock_resend):
+        request = make_request()
+        request.session['pending_registration'] = {'id': 7, 'email': 'test@example.com'}
+
+        response = web_user_routers.resend_pending_verification(request, 'test-csrf')
+
+        self.assertEqual('/check-email', response.headers['location'])
+        mock_resend.assert_called_once_with('test@example.com', expected_registration_id=7)
+
+    @patch('routers.web.web_user_routers.resend_verification_email')
+    @patch('services.email_service.get_pending_registration', return_value=(7, 0))
+    def test_displaysResendResult_once(self, mock_pending, mock_resend):
+        cases = (
+            ((True, None), 'success', 'A new verification email has been sent. Please check your inbox.'),
+            ((False, 'resend_not_available'), 'error', 'Please wait a moment before requesting another verification email.'),
+            ((False, 'email_failed'), 'error', 'Unable to send verification email. Please try again.'),
+        )
+
+        for result, style, message in cases:
+            with self.subTest(result=result):
+                mock_resend.return_value = result
+                request = make_request()
+                request.scope = {'type': 'http'}
+                request.url_for.return_value = '/static/css/styles.css'
+                request.session['pending_registration'] = {'id': 7, 'email': 'test@example.com'}
+
+                response = web_user_routers.resend_pending_verification(request, 'test-csrf')
+                self.assertEqual(303, response.status_code)
+                self.assertEqual('/check-email', response.headers['location'])
+
+                html = web_user_routers.check_email_page(request).body.decode()
+                self.assertIn(f'<p class="{style}">{message}</p>', html)
+                if not result[0]:
+                    self.assertNotIn('A new verification email has been sent.', html)
+                self.assertNotIn('check_email_message', request.session)
+
+    @patch('routers.web.web_user_routers.resend_verification_email', return_value=(False, 'registration_not_found'))
+    @patch('services.email_service.get_pending_registration', return_value=(7, 0))
+    def test_redirectsToRegister_whenRegistrationExpiresDuringResend(self, mock_pending, mock_resend):
+        request = make_request()
+        request.session['pending_registration'] = {'id': 7, 'email': 'test@example.com'}
+
+        response = web_user_routers.resend_pending_verification(request, 'test-csrf')
+
+        self.assertEqual('/register', response.headers['location'])
+        self.assertNotIn('pending_registration', request.session)
+        self.assertEqual('This pending registration is no longer available. Please register again.',
+                         request.session['error_message'])
+
+    @patch('routers.web.web_user_routers.resend_verification_email')
+    def test_rejectsResend_whenCsrfIsInvalidOrRegistrationIsMissing(self, mock_resend):
+        with self.assertRaises(HTTPException) as error:
+            web_user_routers.resend_pending_verification(make_request(), 'wrong-csrf')
+
+        self.assertEqual(403, error.exception.status_code)
+        response = web_user_routers.resend_pending_verification(make_request(), 'test-csrf')
+        self.assertEqual('/register', response.headers['location'])
+        mock_resend.assert_not_called()
+
+
+class CheckEmailForm_Should(unittest.IsolatedAsyncioTestCase):
+
+    @patch('routers.web.web_user_routers.resend_verification_email', return_value=(True, None))
+    @patch('services.email_service.get_pending_registration', return_value=(7, 0))
+    async def test_ignoresEmailSuppliedInModifiedForm(self, mock_pending, mock_resend):
+        app = FastAPI()
+        app.include_router(web_user_routers.web_user_router)
+        scope = {'type': 'http', 'method': 'POST', 'path': '/check-email/resend', 'query_string': b'',
+                 'headers': [(b'content-type', b'application/x-www-form-urlencoded')],
+                 'session': {'csrf_token': 'test-csrf', 'pending_registration': {'id': 7, 'email': 'test@example.com'}}}
+        receive = AsyncMock(return_value={'type': 'http.request',
+                                          'body': b'csrf_token=test-csrf&email=other%40example.com'})
+        send = AsyncMock()
+
+        await app(scope, receive, send)
+
+        self.assertEqual(303, send.await_args_list[0].args[0]['status'])
+        mock_pending.assert_called_once_with('test@example.com')
+        mock_resend.assert_called_once_with('test@example.com', expected_registration_id=7)
+
+
+class WebEmailVerification_Should(unittest.TestCase):
+
+    @patch('routers.web.web_user_routers.verify_registration', return_value=(7, None))
+    def test_redirectsToLogin_withoutSigningIn_whenVerificationSucceeds(self, mock_verify):
+        request = make_request()
+
+        response = web_user_routers.verify_email(request, 'a' * 43)
+
+        self.assertEqual(303, response.status_code)
+        self.assertEqual('/login', response.headers['location'])
+        self.assertNotIn('set-cookie', response.headers)
+        self.assertIn('successfully verified', request.session['success_message'])
+        mock_verify.assert_called_once_with('a' * 43)
+
+    @patch('services.email_service.get_pending_registration')
+    @patch('routers.web.web_user_routers.verify_registration', return_value=(7, None))
+    def test_clearsOnlyCompletedPendingRegistration(self, mock_verify, mock_pending):
+        for registration in (None, (8, 20)):
+            with self.subTest(registration=registration):
+                request = make_request()
+                request.session['pending_registration'] = {'id': 8, 'email': 'test@example.com'}
+                mock_pending.return_value = registration
+
+                response = web_user_routers.verify_email(request, 'a' * 43)
+
+                self.assertEqual('/login', response.headers['location'])
+                self.assertEqual(registration is not None, 'pending_registration' in request.session)
+
+    @patch('routers.web.web_user_routers.verify_registration')
+    def test_redirectsToLogin_withVerificationErrors(self, mock_verify):
+        request = make_request()
+        response = web_user_routers.verify_email(request, 'short')
+        self.assertEqual('/login', response.headers['location'])
+        self.assertEqual('Invalid or expired verification link.', request.session['error_message'])
+        mock_verify.assert_not_called()
+
+        cases = (
+            ('invalid_token', 'Invalid, expired or already used verification link.'),
+            ('existing_user', 'Username or email already exists.'),
+            ('unknown', 'Email verification failed.'),
+        )
+        for service_error, message in cases:
+            with self.subTest(service_error=service_error):
+                mock_verify.return_value = (None, service_error)
+                response = web_user_routers.verify_email(request, 'a' * 43)
+                self.assertEqual('/login', response.headers['location'])
+                self.assertEqual(message, request.session['error_message'])
+
+    @patch('routers.web.web_user_routers.resend_verification_email')
+    def test_resendUsesSameFlashMessage_forEveryOutcome(self, mock_resend):
+        for result in ((True, None), (False, 'registration_not_found'), (False, 'resend_not_available'), (False, 'email_failed')):
+            with self.subTest(result=result):
+                mock_resend.return_value = result
+                request = make_request()
+                response = web_user_routers.resend_verification(request, 'test@example.com', 'test-csrf')
+                self.assertEqual('/login', response.headers['location'])
+                self.assertEqual('If a pending registration exists, a verification email will be sent when available.',
+                                 request.session['success_message'])
+
+        mock_resend.assert_called_with('test@example.com')
+
+    @patch('routers.web.web_user_routers.resend_verification_email')
+    def test_rejectsInvalidEmailOrCsrf_beforeResending(self, mock_resend):
+        request = make_request()
+        response = web_user_routers.resend_verification(request, 'invalid', 'test-csrf')
+
+        self.assertEqual('/login', response.headers['location'])
+        self.assertEqual('Invalid email address.', request.session['error_message'])
+        with self.assertRaises(HTTPException) as error:
+            web_user_routers.resend_verification(request, 'test@example.com', 'wrong-csrf')
+        self.assertEqual(403, error.exception.status_code)
+        mock_resend.assert_not_called()
+
+    def test_rendersLoginWithRecoveryLinkAndFlashMessages(self):
+        request = make_request()
+        request.session['success_message'] = 'Please check your email.'
+        request.session['error_message'] = 'Invalid email address.'
+        request.scope = {'type': 'http'}
+
+        response = web_user_routers.login_page(request)
+        html = response.body.decode()
+
+        self.assertIn('Please check your email.', html)
+        self.assertIn('Invalid email address.', html)
+        self.assertIn('name="csrf_token" value="test-csrf"', html.split('action="/login"', 1)[1])
+        self.assertIn('href="/forgot-password"', html)
+        self.assertNotIn('action="/resend-verification"', html)
+        self.assertNotIn('success_message', request.session)
+        self.assertNotIn('error_message', request.session)
+
+    def test_rendersRegistrationInstructionsAndError(self):
+        template = web_user_routers.templates.get_template('register.html')
+        html = template.render(error='Registration failed.', csrf_token='test-csrf',
+                               url_for=lambda name, path: '/static' + path)
+
+        self.assertIn('verification email', html)
+        self.assertIn('Follow the link before it expires', html)
+        self.assertIn('Registration failed.', html)
+
+    def test_rendersProfileAndAdminEmailStatus(self):
+        profile_template = web_user_routers.templates.get_template('profile.html')
+        admin_template = web_user_routers.templates.get_template('admin_panel.html')
+        admin = make_user(role='admin')
+
+        for verified, deleted, expected in ((True, False, 'Verified</small>'),
+                                            (False, False, 'Unverified</small>'),
+                                            (False, True, '&mdash;</small>')):
+            with self.subTest(verified=verified, deleted=deleted):
+                profile = UserProfile.from_query_result(7, 'test_user', 'user', deleted, 'Test', 'User',
+                                                        'test@example.com', verified)
+                profile.is_deleted = deleted
+                if not deleted:
+                    html = profile_template.render(profile=profile, current_user=admin,
+                                                   request=make_request(), csrf_token='test-csrf')
+                    self.assertIn(expected, html)
+
+                html = admin_template.render(result=[profile], current_user=admin, online_user_ids=set(),
+                                             offset=0, limit=20, csrf_token='test-csrf',
+                                             url_for=lambda name, path: '/static' + path)
+                self.assertLess(html.index('test@example.com'), html.index(expected))
 
 
 @patch('routers.web.web_user_routers.templates.TemplateResponse')
@@ -82,7 +376,7 @@ class WebLogin_Should(unittest.TestCase):
         mock_token.assert_not_called()
 
     def test_setsHttpOnlyCookie_whenLoginSucceeds(self, mock_login, mock_token, mock_template):
-        mock_login.return_value = make_user()
+        mock_login.return_value = (make_user(), 'hashed-password')
 
         response = web_user_routers.login_user(make_request(), 'test_user', 'password123', 'test-csrf')
 
@@ -93,7 +387,17 @@ class WebLogin_Should(unittest.TestCase):
         self.assertIn('HttpOnly', cookie)
         self.assertIn('SameSite=lax', cookie)
         self.assertIn(f'Max-Age={web_user_routers.EXPIRE_MINUTES * 60}', cookie)
-        mock_token.assert_called_once_with(4)
+        mock_token.assert_called_once_with(4, 'hashed-password')
+
+    def test_setsSecureFlag_onlyWhenConfigured(self, mock_login, mock_token, mock_template):
+        mock_login.return_value = (make_user(), 'hashed-password')
+
+        for secure in (False, True):
+            with self.subTest(secure=secure), patch.object(web_user_routers, 'COOKIE_SECURE', secure):
+                response = web_user_routers.login_user(make_request(), 'test_user', 'password123', 'test-csrf')
+
+                cookie = response.headers['set-cookie']
+                self.assertEqual(secure, 'Secure' in cookie)
 
     def test_returns401_whenCredentialsAreWrong(self, mock_login, mock_token, mock_template):
         mock_login.return_value = None
@@ -103,18 +407,8 @@ class WebLogin_Should(unittest.TestCase):
         self.assertEqual(401, mock_template.call_args.kwargs['status_code'])
         mock_token.assert_not_called()
 
-    def test_returns409_whenUserAlreadyHasSession(self, mock_login, mock_token, mock_template):
-        mock_login.return_value = make_user()
-        mock_token.return_value = (None, 'already_logged_in')
-
-        web_user_routers.login_user(make_request(), 'test_user', 'password123', 'test-csrf')
-
-        self.assertEqual(409, mock_template.call_args.kwargs['status_code'])
-        self.assertEqual('You are already logged in on another device', mock_template.call_args.kwargs['context']['error'])
-        mock_token.assert_called_once_with(4)
-
     def test_returns500_whenSessionCannotBeCreated(self, mock_login, mock_token, mock_template):
-        mock_login.return_value = make_user()
+        mock_login.return_value = (make_user(), 'hashed-password')
         mock_token.return_value = (None, 'session_failed')
 
         web_user_routers.login_user(make_request(), 'test_user', 'password123', 'test-csrf')
@@ -126,6 +420,17 @@ class WebLogin_Should(unittest.TestCase):
 
         self.assertEqual(422, mock_template.call_args.kwargs['status_code'])
         mock_login.assert_not_called()
+
+    def test_returns401_whenPasswordChangedBeforeSessionCreation(self, mock_login, mock_token, mock_template):
+        mock_login.return_value = (make_user(), 'old-hash')
+        mock_token.return_value = (None, 'invalid_credentials')
+
+        web_user_routers.login_user(make_request(), 'test_user', 'password123', 'test-csrf')
+
+        response = mock_template.call_args.kwargs
+        self.assertEqual(401, response['status_code'])
+        self.assertNotIn('old-hash', str(response['context']))
+        mock_token.assert_called_once_with(4, 'old-hash')
 
     def test_rejectsInvalidCsrf_beforeLogin(self, mock_login, mock_token, mock_template):
         with self.assertRaises(HTTPException) as error:
@@ -269,6 +574,10 @@ class WebProfile_Should(unittest.TestCase):
         self.mock_profile = profile_patch.start()
         self.addCleanup(profile_patch.stop)
 
+        topics_patch = patch('routers.web.web_user_routers.get_user_topics', return_value=[])
+        self.mock_topics = topics_patch.start()
+        self.addCleanup(topics_patch.stop)
+
         template_patch = patch('routers.web.web_user_routers.templates.TemplateResponse')
         self.mock_template = template_patch.start()
         self.addCleanup(template_patch.stop)
@@ -280,6 +589,19 @@ class WebProfile_Should(unittest.TestCase):
 
         self.assertEqual('/login', response.headers['location'])
         self.mock_profile.assert_not_called()
+        self.mock_topics.assert_not_called()
+
+    def test_loadsTopicsForAuthenticatedUser(self):
+        self.request.query_params = {'user_id': '7'}
+        self.mock_topics.return_value = [TopicListItem.from_query_results(
+            8, 'test_user', 'My private topic', '2026-11-22 12:00:00', False, True, 0)]
+
+        web_user_routers.user_profile(self.request)
+
+        self.mock_topics.assert_called_once_with(self.user.user_id)
+        context = self.mock_template.call_args.kwargs['context']
+        self.assertEqual(self.mock_topics.return_value, context['my_topics'])
+        self.assertTrue(context['can_create_topic'])
 
     def test_showsSuccessMessage_onceOnProfile(self):
         self.request.session['success_message'] = 'Profile updated successfully'
@@ -374,7 +696,7 @@ class WebProfile_Should(unittest.TestCase):
     @patch('routers.web.web_user_routers.self_delete_user')
     @patch('routers.web.web_user_routers.login')
     def test_doesNotDelete_whenConfirmedUserIsAnotherAccount(self, mock_login, mock_delete):
-        mock_login.return_value = make_user(user_id=7)
+        mock_login.return_value = (make_user(user_id=7), 'hashed-password')
 
         web_user_routers.delete_user(self.request, 'other_user', 'password123', 'test-csrf')
 
@@ -393,7 +715,7 @@ class WebProfile_Should(unittest.TestCase):
     @patch('routers.web.web_user_routers.self_delete_user', return_value=True)
     @patch('routers.web.web_user_routers.login')
     def test_deletesCookie_whenOwnAccountIsDeactivated(self, mock_login, mock_delete):
-        mock_login.return_value = self.user
+        mock_login.return_value = (self.user, 'hashed-password')
 
         response = web_user_routers.delete_user(self.request, 'test_user', 'password123', 'test-csrf')
 
@@ -405,7 +727,7 @@ class WebProfile_Should(unittest.TestCase):
     @patch('routers.web.web_user_routers.self_delete_user', return_value=False)
     @patch('routers.web.web_user_routers.login')
     def test_redirectsToProfile_whenDeactivationFails(self, mock_login, mock_delete):
-        mock_login.return_value = self.user
+        mock_login.return_value = (self.user, 'hashed-password')
 
         response = web_user_routers.delete_user(self.request, 'test_user', 'password123', 'test-csrf')
 
@@ -417,7 +739,7 @@ class WebProfile_Should(unittest.TestCase):
     def test_showsDeactivationError_onceOnOwnerProfile(self, mock_login, mock_delete):
         owner = make_user(role='owner')
         self.mock_user.return_value = owner
-        mock_login.return_value = owner
+        mock_login.return_value = (owner, 'hashed-password')
 
         response = web_user_routers.delete_user(self.request, 'test_user', 'password123', 'test-csrf')
         web_user_routers.user_profile(self.request)
@@ -554,12 +876,61 @@ class WebRemoveAvatar_Should(unittest.TestCase):
                 self.assertNotIn('success_message', request.session)
 
 
+class ProfileTopicsTemplate_Should(unittest.TestCase):
+
+    def test_showsRoleBadgeBesideName_forPrivilegedUsers(self):
+        template = web_user_routers.templates.get_template('profile.html')
+
+        for role, badge in (('owner', 'Owner'), ('admin', 'Admin'), ('moderator', 'Moderator'), ('user', None)):
+            with self.subTest(role=role):
+                profile = UserProfile.from_query_result(4, 'test_user', role, False, 'Test', 'User', 'test@example.com', True)
+                html = template.render(request=make_request(), current_user=profile, profile=profile)
+                heading = html.split('<h1>', 1)[1].split('</h1>', 1)[0]
+
+                self.assertIn('Test User', heading)
+                if badge:
+                    self.assertRegex(heading, rf'<span class="badge profile-role[^"]*">{badge}</span>')
+                else:
+                    self.assertNotIn('profile-role', heading)
+
+    def test_showsTopicLinksAndDetails_inCollapsedSection(self):
+        template = web_user_routers.templates.get_template('profile.html')
+        profile = UserProfile.from_query_result(4, 'test_user', 'user', False, 'Test', 'User', 'test@example.com', True)
+        topics = [TopicListItem.from_query_results(8, 'test_user', 'New private topic', '2026-11-22 12:00:00', True, True, 1),
+                  TopicListItem.from_query_results(4, 'test_user', 'Older topic', '2026-11-21 12:00:00', False, False, 0)]
+
+        html = template.render(request=make_request(), current_user=profile, profile=profile,
+                               my_topics=topics, can_create_topic=True)
+
+        self.assertIn('<details class="profile-setting profile-topics">', html)
+        self.assertIn('<summary>My Topics (2)</summary>', html)
+        self.assertLess(html.index('href="/forum/topics/8">New private topic'), html.index('href="/forum/topics/4">Older topic'))
+        self.assertLess(html.index('My Topics (2)'), html.index('Account Settings'))
+        self.assertIn('22 Nov 2026, 12:00', html)
+        self.assertIn('1 reply', html)
+        self.assertIn('0 replies', html)
+        self.assertIn('>Private</span>', html)
+        self.assertIn('>Locked</span>', html)
+        self.assertIn('href="/forum/topics/create">Create Topic', html)
+
+    def test_showsEmptyState_withoutCreateLink_whenCreationIsUnavailable(self):
+        template = web_user_routers.templates.get_template('profile.html')
+        profile = UserProfile.from_query_result(4, 'test_user', 'user', True, 'Test', 'User', 'test@example.com', True)
+
+        html = template.render(request=make_request(), current_user=profile, profile=profile,
+                               my_topics=[], can_create_topic=False)
+
+        self.assertIn('<summary>My Topics (0)</summary>', html)
+        self.assertIn("You haven't created any topics yet.", html)
+        self.assertNotIn('href="/forum/topics/create"', html)
+
+
 class ProfileAvatarTemplate_Should(unittest.TestCase):
 
     def test_showsUploadFormAndError_once_whenThereIsNoAvatar(self):
         request = make_request()
         request.session['error_message'] = 'Avatar upload failed'
-        profile = UserProfile.from_query_result(4, 'test_user', 'user', False, 'Test', 'User', 'test@example.com')
+        profile = UserProfile.from_query_result(4, 'test_user', 'user', False, 'Test', 'User', 'test@example.com', False)
         template = web_user_routers.templates.get_template('profile.html')
 
         html = template.render(request=request, current_user=profile, profile=profile, csrf_token='test-csrf')
@@ -567,22 +938,50 @@ class ProfileAvatarTemplate_Should(unittest.TestCase):
         self.assertIn('action="/profile/avatar" method="post" enctype="multipart/form-data"', html)
         self.assertIn('type="file" id="avatar" name="file"', html)
         self.assertIn('Avatar upload failed', html)
+        self.assertRegex(html, r'id="profile-photo"\s+open>')
+        self.assertIn('profile-avatar-fallback', html)
         self.assertNotIn('error_message', request.session)
         self.assertNotIn('action="/profile/avatar/delete"', html)
 
     def test_showsAvatarAndRemoveForm_whenProfileHasAvatar(self):
         avatar_url = 'https://res.cloudinary.com/test/image/upload/avatar-4.jpg'
-        profile = UserProfile.from_query_result(4, 'test_user', 'user', False, 'Test', 'User', 'test@example.com', avatar_url)
+        profile = UserProfile.from_query_result(4, 'test_user', 'user', False, 'Test', 'User', 'test@example.com', True, avatar_url)
         template = web_user_routers.templates.get_template('profile.html')
 
         html = template.render(request=make_request(), current_user=profile, profile=profile, csrf_token='test-csrf')
 
         self.assertIn(f'src="{avatar_url}"', html)
+        self.assertRegex(html, r'<h1>\s*Test User\s*</h1>')
+        self.assertIn('href="/profile/edit">Edit Profile', html)
+        self.assertIn('href="#profile-photo">Change Photo', html)
+        self.assertNotRegex(html, r'<details[^>]+\sopen>')
         self.assertIn('action="/profile/avatar/delete" method="post"', html)
         self.assertIn('action="/profile/password" method="post"', html)
         self.assertIn('autocomplete="current-password"', html)
         self.assertEqual(2, html.count('autocomplete="new-password"'))
         self.assertEqual(5, html.count('name="csrf_token" value="test-csrf"'))
+
+    def test_opensRelevantSection_whenProfileHasFeedback(self):
+        profile = UserProfile.from_query_result(4, 'test_user', 'user', False, 'Test', 'User', 'test@example.com', False)
+        template = web_user_routers.templates.get_template('profile.html')
+        cases = (
+            ('profile-photo', {}, 'Avatar updated successfully', None),
+            ('profile-photo', {}, 'Avatar deleted successfully', None),
+            ('profile-password', {'password_error_message': 'New passwords do not match'}, None, None),
+            ('delete-account', {}, None, 'Invalid username or password'),
+        )
+
+        for section, session, message, error in cases:
+            with self.subTest(section=section, message=message):
+                request = make_request()
+                request.session.update(session)
+                html = template.render(request=request, current_user=profile, profile=profile,
+                                       csrf_token='test-csrf', message=message, error=error)
+
+                self.assertRegex(html, rf'id="{section}"\s+open>')
+                self.assertEqual(1, html.count('open>'))
+                self.assertIn(message or error or session['password_error_message'], html)
+                self.assertNotIn('password_error_message', request.session)
 
 
 @patch('routers.web.web_user_routers.delete_avatar', return_value=(True, None))
@@ -770,6 +1169,90 @@ class WebAdminAvatar_Should(unittest.TestCase):
         mock_delete.assert_not_called()
 
 
+@patch('routers.web.web_user_routers.get_admin_replies_by_author', return_value=[])
+@patch('routers.web.web_user_routers.get_user_topics', return_value=[])
+@patch('routers.web.web_user_routers.get_admin_user_profile')
+@patch('routers.web.web_user_routers.get_web_current_user')
+class WebAdminActivity_Should(unittest.TestCase):
+
+    def test_redirectsGuests_andRejectsOtherRoles(self, mock_user, mock_profile, mock_topics, mock_replies):
+        mock_user.return_value = None
+        self.assertEqual('/login', web_user_routers.admin_user_activity(make_request(), 7).headers['location'])
+
+        for role in ('user', 'moderator'):
+            with self.subTest(role=role):
+                mock_user.return_value = make_user(role=role)
+                with self.assertRaises(HTTPException) as error:
+                    web_user_routers.admin_user_activity(make_request(), 7)
+
+                self.assertEqual(403, error.exception.status_code)
+
+        mock_profile.assert_not_called()
+        mock_topics.assert_not_called()
+        mock_replies.assert_not_called()
+
+    def test_rejectsProtectedAndMissingUsers_beforeLoadingContent(self, mock_user, mock_profile, mock_topics, mock_replies):
+        mock_user.return_value = make_user(role='admin')
+
+        for profile, status in ((make_user(7, 'admin'), 403), (make_user(7, 'owner'), 403), (None, 404)):
+            with self.subTest(profile=profile):
+                mock_profile.return_value = profile
+                with self.assertRaises(HTTPException) as error:
+                    web_user_routers.admin_user_activity(make_request(), 7)
+
+                self.assertEqual(status, error.exception.status_code)
+
+        mock_topics.assert_not_called()
+        mock_replies.assert_not_called()
+
+    @patch('routers.web.web_user_routers.get_online_user_ids', return_value={7})
+    @patch('routers.web.web_user_routers.get_last_active_times', return_value={7: datetime(2026, 12, 7, 18, 35)})
+    def test_rendersActivityAndTopicLinks_forSelectedUser(self, mock_active, mock_online, mock_user, mock_profile, mock_topics, mock_replies):
+        mock_user.return_value = make_user(role='admin')
+        mock_profile.return_value = UserProfile.from_query_result(7, 'selected_user', 'user', False, 'Test', 'User', 'test@example.com', True)
+        mock_topics.return_value = [TopicListItem.from_query_results(8, 'selected_user', 'Newest topic', '2026-12-07 12:00:00', True, True, 2),
+                                    TopicListItem.from_query_results(4, 'selected_user', 'Older topic', '2026-12-06 12:00:00', False, False, 0)]
+        mock_replies.return_value = [(Reply.from_query_result(3, 8, 7, 'Newest reply', '2026-12-07 16:00:00'), 'Newest topic'),
+                                     (Reply.from_query_result(2, 4, 7, 'Older reply', '2026-12-06 16:00:00'), 'Older topic')]
+        request = make_request()
+        request.scope = {'type': 'http'}
+        request.url_for.return_value = '/static/css/styles.css'
+
+        response = web_user_routers.admin_user_activity(request, 7)
+        html = response.body.decode()
+
+        self.assertEqual(200, response.status_code)
+        self.assertIn('selected_user', html)
+        self.assertIn('07.12.2026 18:35', html)
+        self.assertIn('Topics (2)', html)
+        self.assertIn('Replies (2)', html)
+        self.assertLess(html.index('href="/forum/topics/8">Newest topic'), html.index('href="/forum/topics/4">Older topic'))
+        self.assertLess(html.index('Newest reply'), html.index('Older reply'))
+        self.assertEqual(2, html.count('href="/forum/topics/8"'))
+        self.assertIn('>Online</small>', html)
+        mock_profile.assert_called_once_with(7)
+        mock_topics.assert_called_once_with(7)
+        mock_replies.assert_called_once_with(7)
+        mock_active.assert_called_once_with([7])
+        mock_online.assert_called_once_with([7])
+
+    @patch('routers.web.web_user_routers.get_online_user_ids', return_value=set())
+    @patch('routers.web.web_user_routers.get_last_active_times', return_value={7: None})
+    def test_ownerCanViewProtectedAccount_withNoRecordedActivity(self, mock_active, mock_online, mock_user, mock_profile, mock_topics, mock_replies):
+        mock_user.return_value = make_user(role='owner')
+        mock_profile.return_value = UserProfile.from_query_result(7, 'selected_user', 'admin', False, 'Test', 'User', 'test@example.com', False)
+        request = make_request()
+        request.scope = {'type': 'http'}
+        request.url_for.return_value = '/static/css/styles.css'
+
+        html = web_user_routers.admin_user_activity(request, 7).body.decode()
+
+        self.assertIn("This user hasn't created any topics yet.", html)
+        self.assertIn("This user hasn't posted any replies yet.", html)
+        self.assertIn('Never', html)
+        self.assertIn('>Offline</small>', html)
+
+
 class WebAdmin_Should(unittest.TestCase):
 
     def setUp(self):
@@ -778,6 +1261,18 @@ class WebAdmin_Should(unittest.TestCase):
         user_patch = patch('routers.web.web_user_routers.get_web_current_user', return_value=self.admin)
         self.mock_user = user_patch.start()
         self.addCleanup(user_patch.stop)
+
+    @patch('routers.web.web_user_routers.templates.TemplateResponse')
+    @patch('routers.web.web_user_routers.get_last_active_times', return_value={})
+    @patch('routers.web.web_user_routers.get_online_user_ids', return_value=set())
+    @patch('routers.web.web_user_routers.admin_search_users', return_value=None)
+    def test_usesEmptyActivityLookups_whenSearchReturnsNoResult(self, mock_search, mock_online, mock_active, mock_template):
+        web_user_routers.admin_search(self.request, '', 20, 0)
+
+        mock_online.assert_called_once_with([])
+        mock_active.assert_called_once_with([])
+        self.assertEqual(set(), mock_template.call_args.kwargs['context']['online_user_ids'])
+        self.assertEqual({}, mock_template.call_args.kwargs['context']['last_active_times'])
 
     @patch('routers.web.web_user_routers.admin_search_users')
     def test_redirectsGuest_toLogin(self, mock_search):
@@ -819,16 +1314,19 @@ class WebAdmin_Should(unittest.TestCase):
         self.assertNotIn('error_message', self.request.session)
 
     @patch('routers.web.web_user_routers.templates')
+    @patch('routers.web.web_user_routers.get_last_active_times', return_value={7: datetime(2026, 12, 7, 18, 35)})
     @patch('routers.web.web_user_routers.get_online_user_ids', return_value={7})
     @patch('routers.web.web_user_routers.admin_search_users')
-    def test_passesOnlineIdsForUsersOnCurrentPage(self, mock_search, mock_online, mock_templates):
+    def test_passesActivityForUsersOnCurrentPage(self, mock_search, mock_online, mock_active, mock_templates):
         mock_search.return_value = [make_user(7), make_user(8)]
 
         web_user_routers.admin_search(self.request, '', 20, 0)
 
         mock_online.assert_called_once_with([7, 8])
+        mock_active.assert_called_once_with([7, 8])
         context = mock_templates.TemplateResponse.call_args.kwargs['context']
         self.assertEqual({7}, context['online_user_ids'])
+        self.assertEqual(mock_active.return_value, context['last_active_times'])
 
     @patch('routers.web.web_user_routers.admin_set_blocked', return_value=(True, None))
     def test_storesSuccessMessage_whenUserIsBlocked(self, mock_block):

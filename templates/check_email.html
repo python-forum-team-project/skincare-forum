@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link href="{{ url_for('static', path='/css/styles.css') }}" type="text/css" rel="stylesheet">
+    {% from 'macros.html' import load_header, load_footer, load_favicon %}
+    {{ load_favicon() }}
+    <title>SkinCare® Forum - Check your email</title>
+</head>
+<body>
+    {{ load_header(current_user, csrf_token) }}
+
+    <main>
+        <h1>Check your email</h1>
+        <div class="grid-form-container check-email">
+            <p class="page-description">We've sent a verification link to:</p>
+            <p class="page-description"><strong>{{ email }}</strong></p>
+            <p class="page-description">Click the link in your email to complete your registration.</p>
+            <p class="page-description">The verification link is valid for {{ expiry_minutes }} minutes.</p>
+            <p class="page-description"><a class="button-link" href="/login">Back to Login</a></p>
+
+            <p class="page-description">Didn't receive the email?</p>
+            <form action="/check-email/resend" method="post">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <button type="submit">Resend verification email</button>
+            </form>
+            {% if message %}
+                <p class="{{ message.style }}">{{ message.text }}</p>
+            {% endif %}
+            <p class="page-description">Please check your spam folder as well.</p>
+
+            <p class="page-description"><strong>Wrong email address?</strong>
+                You can register again once this pending registration expires.</p>
+        </div>
+    </main>
+
+    {{ load_footer() }}
+</body>
+</html>

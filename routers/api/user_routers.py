@@ -1,29 +1,61 @@
-from fastapi import APIRouter, HTTPException, Depends, Query, UploadFile, File, Request
+from fastapi import APIRouter, HTTPException, Depends, Query, UploadFile, File, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials
-from data.models.user import User, UserProfile, UserUpdate, UserCreate, BlockUpdate, RoleUpdate, LoginData, PasswordUpdate
-from services.users_service import register, login, get_user_profile, update_user_profile, self_delete_user, admin_search_users, admin_set_blocked, admin_set_role, admin_delete_user
+from data.models.user import User, UserProfile, UserUpdate, UserCreate, BlockUpdate, RoleUpdate, LoginData, PasswordUpdate, EmailVerification, EmailResend, ForgotPassword, ResetPassword
+from services.users_service import login, get_user_profile, update_user_profile, self_delete_user, admin_search_users, admin_set_blocked, admin_set_role, admin_delete_user, create_pending_registration, verify_registration, resend_verification_email, forgot_password, reset_password
 from services.auth_service import create_token, get_session_from_token
 from common.auth import get_current_user, get_current_admin, bearer_scheme, get_viewer
-from common.errors import EXISTING_USERNAME_OR_EMAIL
 from services.avatar_service import save_avatar, delete_avatar
 from services.users_service import check_admin_avatar_access, change_password
 from services.sessions_service import delete_session, get_online_users_count
+from common.errors import PASSWORD_RESET_HEADERS
 
 
 user_router = APIRouter(prefix='/users', tags=['Users'])
 
 
-@user_router.post('', status_code=201)
+@user_router.post('', status_code=202)
 def register_user(new_user: UserCreate) -> dict:
-    new_user_id = register(new_user)
+    result, error = create_pending_registration(new_user)
 
-    if new_user_id is None:
-        raise HTTPException(
-            status_code=409,
-            detail=EXISTING_USERNAME_OR_EMAIL
-        )
+    if not result:
+        if error == 'email_failed':
+            raise HTTPException(status_code=503, detail='Unable to send verification email')
 
-    return {'user_id' : new_user_id}
+        if error == 'existing_user':
+            raise HTTPException(status_code=409, detail='Username or email already exists')
+
+        if error == 'pending_registration':
+            raise HTTPException(status_code=409, detail='Registration is already pending')
+
+        raise HTTPException(status_code=500, detail='Registration failed')
+
+    return {'message': 'Please check your email to complete your registration'}
+
+
+@user_router.post('/verify-email', status_code=201)
+def verify_email(data: EmailVerification) -> dict:
+    user_id, error = verify_registration(data.token)
+
+    if user_id is None:
+        if error == 'invalid_token':
+            raise HTTPException(status_code=400, detail='Invalid or expired verification token')
+
+        if error == 'existing_user':
+            raise HTTPException(status_code=409, detail='Username or email already exists')
+
+        raise HTTPException(status_code=500, detail='Email verification failed')
+
+    return {
+        'user_id': user_id,
+        'message': 'Email successfully verified. You can now log in.'
+    }
+
+
+@user_router.post('/resend-verification', status_code=202)
+def resend_verification(data: EmailResend) -> dict:
+    resend_verification_email(str(data.email))
+
+    return {'message': 'If a pending registration exists, a verification email will be sent when available'}
 
 
 @user_router.post('/login', status_code=200)
@@ -36,10 +68,12 @@ def login_user(data: LoginData) -> dict:
             detail='Invalid username or password'
         )
 
-    token, error = create_token(logged_or_not.user_id)
+    logged_user, password_hash = logged_or_not
 
-    if error == 'already_logged_in':
-        raise HTTPException(status_code=409, detail='User is already logged in')
+    token, error = create_token(logged_user.user_id, password_hash)
+
+    if error == 'invalid_credentials':
+        raise HTTPException(status_code=401, detail='Invalid username or password')
 
     if token is None:
         raise HTTPException(status_code=500, detail='Could not create session')
@@ -144,7 +178,7 @@ def admin_search(search: str, limit: int = Query(20, ge=1, le=100), offset: int 
     if result is None:
         raise HTTPException(
             status_code=403,
-            detail="Admin access required"
+            detail='Admin access required'
         )
 
     return result
@@ -186,7 +220,7 @@ def admin_delete(user_id: int, current_user: User = Depends(get_current_admin)) 
                 detail='Could not delete user account'
             )
 
-    return {"message": "User deleted successfully"}
+    return {'message': 'User deleted successfully'}
 
 
 @user_router.patch('/{user_id}/block', status_code=200)
@@ -274,7 +308,7 @@ def admin_change_role(user_id: int, data: RoleUpdate, current_user: User = Depen
                 detail='Could not update user role'
             )
 
-    return {"message": "User role updated successfully"}
+    return {'message': 'User role updated successfully'}
 
 
 @user_router.post('/me/avatar', status_code=200)
@@ -396,3 +430,30 @@ def admin_remove_avatar(user_id: int, current_user: User = Depends(get_current_a
 @user_router.get('/online', status_code=200)
 def online_users(current_user: User | None = Depends(get_viewer)) -> dict:
     return {'online_users': get_online_users_count()}
+
+
+@user_router.post('/forgot-password', status_code=202)
+def forgot_user_password(data: ForgotPassword, response: Response) -> dict:
+    response.headers.update(PASSWORD_RESET_HEADERS)
+
+    forgot_password(data)
+
+    return {'message': 'If an account exists with this email address, a password reset link has been sent.'}
+
+
+@user_router.post('/reset-password', status_code=200)
+def reset_user_password(data: ResetPassword, response: Response) -> dict:
+    response.headers.update(PASSWORD_RESET_HEADERS)
+
+    success, error = reset_password(data)
+
+    if not success:
+        if error == 'passwords_do_not_match':
+            raise HTTPException(status_code=400, detail='Passwords do not match.', headers=PASSWORD_RESET_HEADERS)
+
+        if error == 'invalid_token':
+            raise HTTPException(status_code=400, detail='Invalid, expired or already used password reset link.', headers=PASSWORD_RESET_HEADERS)
+
+        raise HTTPException(status_code=500, detail='Password reset failed.', headers=PASSWORD_RESET_HEADERS)
+
+    return {'message': 'Password has been successfully reset. You can now log in with your new password.'}
