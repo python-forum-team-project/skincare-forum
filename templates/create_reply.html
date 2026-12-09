@@ -6,6 +6,7 @@
     <link href="{{ url_for('static', path='/css/styles.css') }}"
           type="text/css" rel="stylesheet">
     {% from 'macros.html' import load_header, load_footer, load_favicon %}
+    {% from 'topic_macros.html' import reply_form %}
     {{ load_favicon() }}
     <title>SkinCare Forum - Add Reply</title>
 </head>
@@ -13,29 +14,16 @@
     {{ load_header(current_user, csrf_token) }}
 
     <main>
+        <p class="breadcrumb"><a href="/forum/topics/{{ topic.id }}">&larr; Back to the topic</a></p>
         <h1>Add Reply</h1>
-        <p class="page-description">Reply to: {{ topic.title }}</p>
 
-        {% if error %}
-            <p class="error">{{ error }}</p>
-        {% endif %}
+        <article class="topic-card reply-context">
+            <p class="post-info">Replying to <strong>{{ topic.author }}</strong></p>
+            <h2>{{ topic.title }}</h2>
+            <p class="post-content">{{ topic.content | truncate(300) }}</p>
+        </article>
 
-        <div class="grid-form-container post-form">
-            <form action="/topics/{{ topic.id }}/replies/create" method="post">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                <div class="grid-container-lr">
-                    <fieldset>
-                        <label for="content">Your Reply</label>
-                        <textarea id="content" name="content" rows="8" required>{{ content }}</textarea>
-                    </fieldset>
-                    <fieldset>
-                        <button type="submit">Add Reply</button>
-                    </fieldset>
-                </div>
-            </form>
-        </div>
-
-        <p class="page-description"><a href="/topics/{{ topic.id }}">Back to Topic</a></p>
+        {{ reply_form('/forum/topics/' ~ topic.id ~ '/replies/create', 'Post Reply', content, error, csrf_token) }}
     </main>
 
     {{ load_footer() }}

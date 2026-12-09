@@ -94,7 +94,7 @@ def get_user_replies(user_id : int):
     return replies_service.get_public_by_author(user_id)
 
 def _check_topic_author(user, topic):
-    if user.is_blocked or topic.author_id != user.user_id:
+    if not permissions.can_choose_best_reply(user, topic):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail='Only the topic author can manage the best reply!')
 
 
