@@ -88,3 +88,7 @@ def delete_vote(reply_id: int, user: User = Depends(auth.get_current_user)):
     if votes_service.get_vote(user.user_id, reply_id) is None:
         raise HTTPException(status_code=404, detail='Vote not found')
     votes_service.remove_vote(user.user_id, reply_id)
+    
+@replies_router.get('/users/{user_id}/replies')
+def get_user_replies(user_id : int):
+    return replies_service.get_public_by_author(user_id)

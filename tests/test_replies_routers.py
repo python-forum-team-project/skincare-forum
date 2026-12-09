@@ -199,6 +199,15 @@ class RepliesRouters_Should(unittest.TestCase):
 
         self.assertEqual(404, ctx.exception.status_code)
         mock_votes.remove_vote.assert_not_called()
+        
+    def test_getUserReplies_returnsRepliesOfUser(self, mock_service):
+        mock_service.get_public_by_author.return_value = [make_reply(author_id=4)]
+
+        result = replies_routers.get_user_replies(4)
+
+        self.assertEqual([make_reply(author_id=4)], result)
+        mock_service.get_public_by_author.assert_called_once_with(4)
+        
 
 
 @patch('routers.api.stats_routers.stats_service')
@@ -223,3 +232,4 @@ class StatsRouters_Should(unittest.TestCase):
         mock_service.get_top_users.return_value = [{'user_id': 5}]
 
         self.assertEqual([{'user_id': 5}], stats_routers.top_users())
+        

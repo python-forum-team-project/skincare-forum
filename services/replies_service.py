@@ -102,3 +102,13 @@ def get_topic_member_ids(topic_id):
     return [row[0] for row in data]
     
     
+def get_public_by_author(author_id):
+    sql = f'''
+    SELECT {_DATA_REPLY}
+    FROM replies
+    WHERE author_id = ?
+    AND topic_id IN (SELECT topic_id FROM topics WHERE is_private = FALSE)
+    ORDER BY created_at DESC
+    '''
+    data = read_query(sql, (author_id,))
+    return [Reply.from_query_result(*row) for row in data]
