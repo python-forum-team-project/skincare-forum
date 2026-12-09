@@ -1,6 +1,6 @@
 from fastapi import APIRouter, HTTPException, status, Depends
 from services import replies_service, votes_service
-from data.models.reply import Reply, ReplyCreate, ReplyUpdate, VoteCreate
+from data.models.reply import Reply, ReplyCreate, ReplyUpdate, VoteCreate, BestReplyCreate
 from data.models.user import User
 from common import auth, permissions
 
@@ -92,3 +92,37 @@ def delete_vote(reply_id: int, user: User = Depends(auth.get_current_user)):
 @replies_router.get('/users/{user_id}/replies')
 def get_user_replies(user_id : int):
     return replies_service.get_public_by_author(user_id)
+
+def _check_topic_author(user, topic):
+    if user.is_blocked or topic.author_id != user.user_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail='Only the topic author can manage the best reply!')
+
+
+@replies_router.get('/topics/{topic_id}/best-reply')
+def get_best_reply(topic_id: int, user: User | None = Depends(auth.get_viewer)):
+    topic = _topic_or_404(topic_id)
+    if not permissions.can_view_topic(user, topic, replies_service.get_topic_member_ids(topic_id)):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail='You cannot access this topic!')
+    reply = replies_service.get_best_reply(topic_id)
+    if reply is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='This topic has no best reply!')
+    return reply
+
+
+@replies_router.put('/topics/{topic_id}/best-reply')
+def set_best_reply(topic_id: int, body: BestReplyCreate, user: User = Depends(auth.get_current_user)):
+    topic = _topic_or_404(topic_id)
+    _check_topic_author(user, topic)
+    if not replies_service.belongs_to_topic(body.reply_id, topic_id):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail='This reply does not belong to the topic!')
+    replies_service.set_best_reply(topic_id, body.reply_id)
+    return replies_service.get_best_reply(topic_id)
+
+
+@replies_router.delete('/topics/{topic_id}/best-reply', status_code=status.HTTP_204_NO_CONTENT)
+def delete_best_reply(topic_id: int, user: User = Depends(auth.get_current_user)):
+    topic = _topic_or_404(topic_id)
+    _check_topic_author(user, topic)
+    if replies_service.get_best_reply(topic_id) is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail='This topic has no best reply!')
+    replies_service.remove_best_reply(topic_id)
