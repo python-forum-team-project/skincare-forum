@@ -9,7 +9,9 @@ from data.models.topics import TopicCreate, TopicUpdate
 from services.ai_service import summarize_topic
 from services.topics_service import (get_all_topics, get_topic_by_id, get_topic_permissions,
                                      create_topic, update_topic, delete_topic, set_topic_lock,
-                                     set_topic_privacy, SORT_OPTIONS)
+                                     set_topic_privacy, get_topic_members, add_topic_member,
+                                     remove_topic_member, SORT_OPTIONS)
+from services.users_service import get_user_by_username
 
 
 web_topic_router = APIRouter(prefix='/forum', tags=['Web Topics'])
@@ -17,7 +19,7 @@ templates = Jinja2Templates(directory='templates', context_processors=[csrf_cont
 
 TOPICS_PER_PAGE = 10
 
-# Each service error the topic pages can get -> (HTTP status, message for the person)
+
 ERROR_PAGES = {
     errors.TOPIC_NOT_FOUND: (404, 'This topic does not exist or has been deleted.'),
     errors.LOGIN_REQUIRED: (401, 'This topic is private. Log in to see if you have access.'),
@@ -26,6 +28,7 @@ ERROR_PAGES = {
     errors.CANNOT_DELETE_TOPIC: (403, 'Only the author or an admin can delete this topic.'),
     errors.CANNOT_LOCK_TOPIC: (403, 'Only admins can lock or unlock topics.'),
     errors.CANNOT_CHANGE_PRIVACY: (403, 'Only the author or an admin can change who can see this topic.'),
+    errors.CANNOT_MANAGE_MEMBERS: (403, 'Only the author or an admin can add or remove members, and not on a locked topic.'),
     errors.AI_ACCESS_DENIED: (403, errors.AI_ACCESS_DENIED),
     errors.AI_PRIVATE_TOPIC: (403, errors.AI_PRIVATE_TOPIC),
     errors.AI_NOT_ENOUGH_REPLIES: (400, errors.AI_NOT_ENOUGH_REPLIES),
@@ -36,7 +39,15 @@ ERROR_PAGES = {
     errors.AI_SUMMARY_FAILED: (502, errors.AI_SUMMARY_FAILED)
 }
 
-# Form field -> the rule a person should read when that field is invalid
+MEMBER_FORM_ERRORS = {
+    errors.USER_NOT_FOUND: 'There is no user with that username.',
+    errors.ALREADY_A_MEMBER: 'That user is already a member of this topic.',
+    errors.AUTHOR_IS_ALREADY_A_MEMBER: 'The author always has access to their own topic.',
+    errors.TOPIC_IS_PUBLIC: 'Members can only be added to private topics. Make the topic private first.',
+    errors.NOT_A_MEMBER: 'That user is not a member of this topic.',
+}
+
+
 FIELD_RULES = {
     'title': 'The title must be between 16 and 128 characters.',
     'content': 'The content must be between 32 and 8192 characters.',
@@ -140,11 +151,16 @@ def topic_page(request: Request, topic_id: int):
 
     topic_permissions = get_topic_permissions(topic_id, current_user)
 
+    # Public topics have no member list, so we only ask for one when the topic is private
+    members = get_topic_members(topic_id, current_user) if topic.is_private else []
+
     return templates.TemplateResponse(request=request, name='topic.html',
                                       context={'current_user': current_user,
                                                'topic': topic,
+                                               'members': members,
                                                'ai_summary': None,
                                                'message': request.session.pop('message', None),
+                                               'error': request.session.pop('error', None),
                                                **topic_permissions})
 
 
@@ -279,3 +295,68 @@ def summarize_topic_submit(request: Request, topic_id: int, csrf_token: str = Fo
 
     return templates.TemplateResponse(request=request, name='topic.html',
                                       context={'current_user': current_user, 'topic': topic, 'ai_summary': summary, 'message': None, **topic_permissions})
+
+
+
+# ---------- Members of a private topic ----------
+
+def member_error_response(request: Request, current_user, error: str, topic_url: str):
+    # Small mistakes (wrong username, already a member...) -> a red note on the topic page.
+    # Serious ones (no permission, topic gone) -> the full error page.
+    if error in MEMBER_FORM_ERRORS:
+        request.session['error'] = MEMBER_FORM_ERRORS[error]
+        return RedirectResponse(url=topic_url, status_code=303)
+
+    return render_error(request, current_user, error)
+
+
+@web_topic_router.post('/topics/{topic_id}/members/add')
+def add_member_submit(request: Request, topic_id: int, username: str = Form(''),
+                      csrf_token: str = Form(...)):
+    verify_csrf(request, csrf_token)
+
+    current_user = get_web_current_user(request)
+    if current_user is None:
+        return RedirectResponse(url='/login', status_code=303)
+
+    topic_url = f'/forum/topics/{topic_id}'
+    username = username.strip()
+
+    if not username:
+        request.session['error'] = 'Enter the username of the person you want to add.'
+        return RedirectResponse(url=topic_url, status_code=303)
+
+    # People type a username, but the service works with ids, so we look the user up first
+    new_member = get_user_by_username(username)
+    if new_member is None:
+        request.session['error'] = MEMBER_FORM_ERRORS[errors.USER_NOT_FOUND]
+        return RedirectResponse(url=topic_url, status_code=303)
+
+    result = add_topic_member(topic_id, current_user, new_member.user_id)
+    if isinstance(result, str):
+        return member_error_response(request, current_user, result, topic_url)
+
+    request.session['message'] = f'{new_member.username} can now see this topic.'
+    return RedirectResponse(url=topic_url, status_code=303)
+
+
+@web_topic_router.post('/topics/{topic_id}/members/{member_id}/remove')
+def remove_member_submit(request: Request, topic_id: int, member_id: int, csrf_token: str = Form(...)):
+    verify_csrf(request, csrf_token)
+
+    current_user = get_web_current_user(request)
+    if current_user is None:
+        return RedirectResponse(url='/login', status_code=303)
+
+    topic_url = f'/forum/topics/{topic_id}'
+    result = remove_topic_member(topic_id, current_user, member_id)
+    if isinstance(result, str):
+        return member_error_response(request, current_user, result, topic_url)
+
+    if member_id == current_user.user_id:
+        # They left, so they may no longer be allowed to see the topic: go back to the list
+        request.session['message'] = 'You left the topic.'
+        return RedirectResponse(url='/forum/topics', status_code=303)
+
+    request.session['message'] = 'The member was removed.'
+    return RedirectResponse(url=topic_url, status_code=303)

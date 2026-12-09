@@ -91,6 +91,7 @@ class WebTopicsPage_Should(unittest.TestCase):
         self.assertFalse(mock_template.call_args.kwargs['context']['has_next_page'])
 
 
+@patch('routers.web.web_topic_routers.get_topic_members', new=Mock(return_value=[]))
 @patch('routers.web.web_topic_routers.templates.TemplateResponse')
 @patch('routers.web.web_topic_routers.get_topic_permissions')
 @patch('routers.web.web_topic_routers.get_topic_by_id')
@@ -110,8 +111,8 @@ class WebTopicPage_Should(unittest.TestCase):
         mock_get.assert_called_once_with(5, None)
         mock_perms.assert_called_once_with(5, None)
         mock_template.assert_called_once_with(request=request, name='topic.html',
-                                              context={'current_user': None, 'topic': topic, 'message': None,
-                                                       'ai_summary': None,
+                                              context={'current_user': None, 'topic': topic, 'members': [],
+                                                       'ai_summary': None, 'message': None, 'error': None,
                                                        'can_edit_topic': True, 'can_reply': False})
 
     def test_passesLoggedInUser_toServices(self, mock_user, mock_get, mock_perms, mock_template):
@@ -508,6 +509,7 @@ class WebTopicSummary_Should(unittest.TestCase):
         self.enterContext(patch('common.auth.update_last_seen'))
         self.mock_display_topic = self.enterContext(patch('routers.web.web_topic_routers.get_topic_by_id',
                                                           return_value=self.topic))
+        self.enterContext(patch('routers.web.web_topic_routers.get_topic_members', return_value=[]))
         self.mock_permissions = self.enterContext(patch('routers.web.web_topic_routers.get_topic_permissions',
                                                         return_value={}))
         self.mock_prepared_topic = self.enterContext(patch('services.ai_service.get_topic_by_id',
@@ -693,3 +695,196 @@ class WebTopicSummary_Should(unittest.TestCase):
                     self.assertIn(message, response.text)
 
         self.mock_groq.assert_not_called()
+
+
+
+def make_private_topic_response(topic_id=42):
+    return TopicResponse(id=topic_id, author='zarko123', title='A valid topic title', content='c' * 32,
+                         created_at=datetime(2026, 12, 9, 15, 0), is_locked=False, is_private=True)
+
+
+@patch('routers.web.web_topic_routers.templates.TemplateResponse')
+@patch('routers.web.web_topic_routers.get_topic_members')
+@patch('routers.web.web_topic_routers.get_topic_permissions', return_value={})
+@patch('routers.web.web_topic_routers.get_topic_by_id')
+@patch('routers.web.web_topic_routers.get_web_current_user')
+class WebTopicPageMembers_Should(unittest.TestCase):
+
+    def test_loadsMembers_forPrivateTopic(self, mock_user, mock_get, mock_perms, mock_members, mock_template):
+        user = make_user()
+        mock_user.return_value = user
+        mock_get.return_value = make_private_topic_response()
+        mock_members.return_value = ['member list']
+
+        web_topic_routers.topic_page(make_request(), 42)
+
+        mock_members.assert_called_once_with(42, user)
+        self.assertEqual(['member list'], mock_template.call_args.kwargs['context']['members'])
+
+    def test_skipsMembers_forPublicTopic(self, mock_user, mock_get, mock_perms, mock_members, mock_template):
+        mock_user.return_value = make_user()
+        mock_get.return_value = make_topic_response()
+
+        web_topic_routers.topic_page(make_request(), 42)
+
+        mock_members.assert_not_called()
+        self.assertEqual([], mock_template.call_args.kwargs['context']['members'])
+
+    def test_showsFlashError_onlyOnce(self, mock_user, mock_get, mock_perms, mock_members, mock_template):
+        mock_get.return_value = make_topic_response()
+        request = make_request()
+        request.session['error'] = 'There is no user with that username.'
+
+        web_topic_routers.topic_page(request, 42)
+
+        self.assertEqual('There is no user with that username.', mock_template.call_args.kwargs['context']['error'])
+        self.assertNotIn('error', request.session)
+
+
+@patch('routers.web.web_topic_routers.templates.TemplateResponse')
+@patch('routers.web.web_topic_routers.add_topic_member')
+@patch('routers.web.web_topic_routers.get_user_by_username')
+@patch('routers.web.web_topic_routers.get_web_current_user')
+class WebAddMember_Should(unittest.TestCase):
+
+    def setUp(self):
+        self.new_member = User(user_id=6, username='petar_g', role_name='user', is_blocked=False)
+
+    def test_rejectsInvalidCsrfToken(self, mock_user, mock_lookup, mock_add, mock_template):
+        with self.assertRaises(HTTPException):
+            web_topic_routers.add_member_submit(make_request(), 42, 'petar_g', 'wrong-token')
+
+        mock_add.assert_not_called()
+
+    def test_redirectsGuest_toLogin(self, mock_user, mock_lookup, mock_add, mock_template):
+        mock_user.return_value = None
+
+        response = web_topic_routers.add_member_submit(make_request(), 42, 'petar_g', 'test-csrf')
+
+        self.assertEqual('/login', response.headers['location'])
+        mock_add.assert_not_called()
+
+    def test_asksForUsername_whenFieldIsBlank(self, mock_user, mock_lookup, mock_add, mock_template):
+        mock_user.return_value = make_user()
+        request = make_request()
+
+        response = web_topic_routers.add_member_submit(request, 42, '   ', 'test-csrf')
+
+        self.assertEqual('/forum/topics/42', response.headers['location'])
+        self.assertIn('Enter the username', request.session['error'])
+        mock_lookup.assert_not_called()
+
+    def test_showsNote_whenUsernameDoesNotExist(self, mock_user, mock_lookup, mock_add, mock_template):
+        mock_user.return_value = make_user()
+        mock_lookup.return_value = None
+        request = make_request()
+
+        response = web_topic_routers.add_member_submit(request, 42, 'nobody', 'test-csrf')
+
+        self.assertEqual('/forum/topics/42', response.headers['location'])
+        self.assertEqual(web_topic_routers.MEMBER_FORM_ERRORS[errors.USER_NOT_FOUND], request.session['error'])
+        mock_add.assert_not_called()
+
+    def test_showsNote_forSmallMistakes(self, mock_user, mock_lookup, mock_add, mock_template):
+        mock_user.return_value = make_user()
+        mock_lookup.return_value = self.new_member
+
+        for error in (errors.ALREADY_A_MEMBER, errors.AUTHOR_IS_ALREADY_A_MEMBER, errors.TOPIC_IS_PUBLIC):
+            with self.subTest(error=error):
+                mock_add.return_value = error
+                request = make_request()
+
+                response = web_topic_routers.add_member_submit(request, 42, 'petar_g', 'test-csrf')
+
+                self.assertEqual(303, response.status_code)
+                self.assertEqual(web_topic_routers.MEMBER_FORM_ERRORS[error], request.session['error'])
+        mock_template.assert_not_called()
+
+    def test_showsErrorPage_forSeriousErrors(self, mock_user, mock_lookup, mock_add, mock_template):
+        mock_user.return_value = make_user(user_id=7)
+        mock_lookup.return_value = self.new_member
+
+        for error, status_code in ((errors.CANNOT_MANAGE_MEMBERS, 403), (errors.TOPIC_NOT_FOUND, 404)):
+            with self.subTest(error=error):
+                mock_add.return_value = error
+
+                web_topic_routers.add_member_submit(make_request(), 42, 'petar_g', 'test-csrf')
+
+                self.assertEqual('error.html', mock_template.call_args.kwargs['name'])
+                self.assertEqual(status_code, mock_template.call_args.kwargs['status_code'])
+
+    def test_addsMember_byUsername(self, mock_user, mock_lookup, mock_add, mock_template):
+        user = make_user()
+        mock_user.return_value = user
+        mock_lookup.return_value = self.new_member
+        mock_add.return_value = ['updated member list']
+        request = make_request()
+
+        response = web_topic_routers.add_member_submit(request, 42, '  petar_g  ', 'test-csrf')
+
+        mock_lookup.assert_called_once_with('petar_g')
+        mock_add.assert_called_once_with(42, user, 6)
+        self.assertEqual('/forum/topics/42', response.headers['location'])
+        self.assertEqual('petar_g can now see this topic.', request.session['message'])
+
+
+@patch('routers.web.web_topic_routers.templates.TemplateResponse')
+@patch('routers.web.web_topic_routers.remove_topic_member')
+@patch('routers.web.web_topic_routers.get_web_current_user')
+class WebRemoveMember_Should(unittest.TestCase):
+
+    def test_rejectsInvalidCsrfToken(self, mock_user, mock_remove, mock_template):
+        with self.assertRaises(HTTPException):
+            web_topic_routers.remove_member_submit(make_request(), 42, 6, 'wrong-token')
+
+        mock_remove.assert_not_called()
+
+    def test_redirectsGuest_toLogin(self, mock_user, mock_remove, mock_template):
+        mock_user.return_value = None
+
+        response = web_topic_routers.remove_member_submit(make_request(), 42, 6, 'test-csrf')
+
+        self.assertEqual('/login', response.headers['location'])
+        mock_remove.assert_not_called()
+
+    def test_showsNote_whenUserIsNotAMember(self, mock_user, mock_remove, mock_template):
+        mock_user.return_value = make_user()
+        mock_remove.return_value = errors.NOT_A_MEMBER
+        request = make_request()
+
+        response = web_topic_routers.remove_member_submit(request, 42, 6, 'test-csrf')
+
+        self.assertEqual('/forum/topics/42', response.headers['location'])
+        self.assertEqual(web_topic_routers.MEMBER_FORM_ERRORS[errors.NOT_A_MEMBER], request.session['error'])
+
+    def test_showsErrorPage_whenNotAllowed(self, mock_user, mock_remove, mock_template):
+        mock_user.return_value = make_user(user_id=7)
+        mock_remove.return_value = errors.CANNOT_MANAGE_MEMBERS
+
+        web_topic_routers.remove_member_submit(make_request(), 42, 6, 'test-csrf')
+
+        self.assertEqual(403, mock_template.call_args.kwargs['status_code'])
+
+    def test_removesOtherMember_andStaysOnTopic(self, mock_user, mock_remove, mock_template):
+        author = make_user(user_id=4)
+        mock_user.return_value = author
+        mock_remove.return_value = None
+        request = make_request()
+
+        response = web_topic_routers.remove_member_submit(request, 42, 6, 'test-csrf')
+
+        mock_remove.assert_called_once_with(42, author, 6)
+        self.assertEqual('/forum/topics/42', response.headers['location'])
+        self.assertEqual('The member was removed.', request.session['message'])
+
+    def test_leavingTopic_goesBackToList(self, mock_user, mock_remove, mock_template):
+        member = make_user(user_id=6)
+        mock_user.return_value = member
+        mock_remove.return_value = None
+        request = make_request()
+
+        response = web_topic_routers.remove_member_submit(request, 42, 6, 'test-csrf')
+
+        mock_remove.assert_called_once_with(42, member, 6)
+        self.assertEqual('/forum/topics', response.headers['location'])
+        self.assertEqual('You left the topic.', request.session['message'])

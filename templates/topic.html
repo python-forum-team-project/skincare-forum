@@ -78,6 +78,50 @@
             {% endif %}
         </article>
 
+        {% if topic.is_private %}
+        <section class="members-card" aria-labelledby="members-heading">
+            <h2 id="members-heading">Members</h2>
+            <p class="post-info">This topic is private. Only its author, admins and these members can see it.</p>
+
+            {% if members %}
+            <ul class="members-list">
+                {% for member in members %}
+                <li>
+                    <span class="member-name">{{ member.username }}</span>
+
+                    {% if can_manage_members %}
+                    <form action="/forum/topics/{{ topic.id }}/members/{{ member.user_id }}/remove" method="post">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                        <button class="button-link delete-button small-button" type="submit">Remove</button>
+                    </form>
+                    {% elif current_user and current_user.user_id == member.user_id %}
+                    <form action="/forum/topics/{{ topic.id }}/members/{{ member.user_id }}/remove" method="post"
+                          onsubmit="return confirm('Leave this topic? You will no longer be able to see it.');">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                        <button class="button-link delete-button small-button" type="submit">Leave</button>
+                    </form>
+                    {% endif %}
+                </li>
+                {% endfor %}
+            </ul>
+            {% else %}
+                <p class="page-description">Nobody has been added yet.</p>
+            {% endif %}
+
+            {% if can_manage_members %}
+            <form action="/forum/topics/{{ topic.id }}/members/add" method="post" class="add-member-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                <label for="username">Add a member</label>
+                <div class="add-member-row">
+                    <input id="username" name="username" type="text" required
+                           maxlength="16" placeholder="Their username">
+                    <button class="button-link" type="submit">Add</button>
+                </div>
+            </form>
+            {% endif %}
+        </section>
+        {% endif %}
+
         {% set can_summarize = current_user and not current_user.is_blocked and not topic.is_private and topic.replies | length >= 2 %}
         {% if can_summarize or ai_summary %}
             <section class="topic-summary" aria-labelledby="topic-summary-heading">

@@ -294,7 +294,7 @@ def remove_topic_member(topic_id: int, user: User, member_id: int):
 
 def get_topic_permissions(topic_id: int, user: User | None) -> dict:
     no_permissions = {'can_edit_topic': False, 'can_delete_topic': False, 'can_lock_topic': False,
-                      'can_change_privacy': False, 'can_reply': False}
+                      'can_change_privacy': False, 'can_reply': False, 'can_manage_members': False}
 
     topic = _get_topic_model(topic_id)
     if topic is None or user is None:
@@ -306,7 +306,8 @@ def get_topic_permissions(topic_id: int, user: User | None) -> dict:
             'can_delete_topic': permissions.can_delete_topic(user, topic),
             'can_lock_topic': permissions.can_lock_topic(user),
             'can_change_privacy': permissions.can_change_privacy(user, topic),
-            'can_reply': permissions.can_reply(user, topic, member_ids)}
+            'can_reply': permissions.can_reply(user, topic, member_ids),
+            'can_manage_members': permissions.can_manage_members(user, topic)}
 
 
 def get_topics_count() -> int:
