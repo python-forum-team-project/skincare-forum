@@ -1,5 +1,5 @@
 import unittest
-from unittest.mock import patch
+from unittest.mock import patch, Mock
 
 from services import topics_service
 from common import errors
@@ -31,9 +31,10 @@ def make_topic_update(title='An updated topic title', content='Updated content t
 
 
 TOPIC_MODEL_ROW = (1, 4, VALID_TITLE, VALID_CONTENT, False, False)
-TOPIC_ROW = (1, 'test_user', VALID_TITLE, VALID_CONTENT, '2026-11-21 12:00:00', False, False)
-REPLY_ROW_1 = (10, 1, 5, 'First reply', '2026-11-21 12:05:00', 'nora')
-REPLY_ROW_2 = (11, 1, 6, 'Second reply', '2026-11-21 12:10:00', 'petar_g')
+TOPIC_ROW = (1, 'test_user', VALID_TITLE, VALID_CONTENT, '2026-11-21 12:00:00', False, False,
+             'admin', '/static/avatars/test.png')
+REPLY_ROW_1 = (10, 1, 5, 'First reply', '2026-11-21 12:05:00', 'nora', 'moderator', None, 3, 1)
+REPLY_ROW_2 = (11, 1, 6, 'Second reply', '2026-11-21 12:10:00', 'petar_g', 'user', None, 0, 0)
 
 
 
@@ -89,7 +90,7 @@ class TopicResponseModels_Should(unittest.TestCase):
         self.assertEqual(TOPIC_ROW[:4], (topic.id, topic.author, topic.title, topic.content))
         self.assertEqual(TOPIC_ROW[5:7], (topic.is_locked, topic.is_private))
         self.assertEqual([REPLY_ROW_1[0], REPLY_ROW_2[0]], [reply.reply_id for reply in topic.replies])
-        self.assertEqual(REPLY_ROW_1[-1], topic.replies[0].author)
+        self.assertEqual(REPLY_ROW_1[5], topic.replies[0].author)
         self.assertEqual(REPLY_ROW_1[3], topic.replies[0].content)
 
 
@@ -668,7 +669,7 @@ class GetTopicPermissions_Should(unittest.TestCase):
 
         self.assertEqual({'can_edit_topic': True, 'can_delete_topic': True, 'can_lock_topic': False,
                           'can_change_privacy': True, 'can_reply': True, 'can_manage_members': True,
-                          'can_choose_best_reply': True}, result)
+                          'can_choose_best_reply': True, 'can_vote': True}, result)
 
     def test_adminCanDeleteLockChangePrivacyAndManageMembers_butNotEditOthersTopic(self, mock_get, mock_members):
         mock_get.return_value = make_topic(author_id=4)
@@ -677,7 +678,7 @@ class GetTopicPermissions_Should(unittest.TestCase):
 
         self.assertEqual({'can_edit_topic': False, 'can_delete_topic': True, 'can_lock_topic': True,
                           'can_change_privacy': True, 'can_reply': True, 'can_manage_members': True,
-                          'can_choose_best_reply': False}, result)
+                          'can_choose_best_reply': False, 'can_vote': True}, result)
 
     def test_otherUserCanOnlyReply_toPublicTopic(self, mock_get, mock_members):
         mock_get.return_value = make_topic(author_id=4)
@@ -686,7 +687,7 @@ class GetTopicPermissions_Should(unittest.TestCase):
 
         self.assertEqual({'can_edit_topic': False, 'can_delete_topic': False, 'can_lock_topic': False,
                           'can_change_privacy': False, 'can_reply': True, 'can_manage_members': False,
-                          'can_choose_best_reply': False}, result)
+                          'can_choose_best_reply': False, 'can_vote': True}, result)
 
     def test_nobodyCanReply_whenTopicIsLocked(self, mock_get, mock_members):
         mock_get.return_value = make_topic(author_id=4, is_locked=True)
@@ -712,3 +713,75 @@ class GetTopicPermissions_Should(unittest.TestCase):
         result = topics_service.get_topic_permissions(5, make_user(user_id=4))
 
         self.assertFalse(result['can_manage_members'])
+
+
+    def test_blockedUserCannotVote(self, mock_get, mock_members):
+        mock_get.return_value = make_topic(author_id=4)
+
+        result = topics_service.get_topic_permissions(1, make_user(user_id=7, is_blocked=True))
+
+        self.assertFalse(result['can_vote'])
+
+
+class GetReplyPermissions_Should(unittest.TestCase):
+
+    def make_reply(self, reply_id, author_id):
+        return Mock(reply_id=reply_id, author_id=author_id)
+
+    def test_authorCanEditAndDelete_ownReplyOnly(self):
+        replies = [self.make_reply(10, author_id=4), self.make_reply(11, author_id=6)]
+
+        result = topics_service.get_reply_permissions(replies, make_user(user_id=4))
+
+        self.assertEqual({10: {'can_edit': True, 'can_delete': True},
+                          11: {'can_edit': False, 'can_delete': False}}, result)
+
+    def test_adminCanDelete_butNotEdit_othersReplies(self):
+        result = topics_service.get_reply_permissions([self.make_reply(11, author_id=6)],
+                                                      make_user(user_id=1, role='admin'))
+
+        self.assertEqual({11: {'can_edit': False, 'can_delete': True}}, result)
+
+    def test_guestCanDoNothing(self):
+        result = topics_service.get_reply_permissions([self.make_reply(10, author_id=4)], None)
+
+        self.assertEqual({10: {'can_edit': False, 'can_delete': False}}, result)
+
+    def test_returnsEmptyDict_forNoReplies(self):
+        self.assertEqual({}, topics_service.get_reply_permissions([], make_user()))
+
+
+@patch('services.topics_service._get_topic_member_ids', return_value=[])
+@patch('services.topics_service._get_topic_model')
+@patch('services.topics_service.read_query')
+class GetTopicByIdRealModels_Should(unittest.TestCase):
+    """No model is mocked here, so these check that each SQL column lands in the right field."""
+
+    def test_fillsAuthorRoleAndAvatar_onTopic(self, mock_read, mock_model, mock_members):
+        mock_model.return_value = make_topic()
+        mock_read.side_effect = [[TOPIC_ROW], []]
+
+        result = topics_service.get_topic_by_id(1, make_user())
+
+        self.assertEqual(('admin', '/static/avatars/test.png'), (result.author_role, result.author_avatar_url))
+
+    def test_fillsAuthorRoleAvatarAndVoteCounts_onReplies(self, mock_read, mock_model, mock_members):
+        mock_model.return_value = make_topic()
+        mock_read.side_effect = [[TOPIC_ROW], [REPLY_ROW_1, REPLY_ROW_2]]
+
+        result = topics_service.get_topic_by_id(1, make_user())
+
+        first, second = result.replies
+        self.assertEqual(('nora', 'moderator', None, 3, 1),
+                         (first.author, first.author_role, first.author_avatar_url, first.likes, first.dislikes))
+        self.assertEqual((0, 0), (second.likes, second.dislikes))
+
+    def test_repliesQuery_countsLikesAndDislikesSeparately(self, mock_read, mock_model, mock_members):
+        mock_model.return_value = make_topic()
+        mock_read.side_effect = [[TOPIC_ROW], []]
+
+        topics_service.get_topic_by_id(1, make_user())
+
+        replies_sql = mock_read.call_args_list[1].args[0]
+        self.assertIn('v.vote = 1', replies_sql)
+        self.assertIn('v.vote = -1', replies_sql)

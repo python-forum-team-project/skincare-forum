@@ -56,3 +56,20 @@ class VotesService_Should(unittest.TestCase):
 
         mock_update.assert_called_once()
         self.assertEqual((1, 2), mock_update.call_args[0][1])
+
+class GetUserVotesInTopic_Should(unittest.TestCase):
+
+    @patch('services.votes_service.read_query')
+    def test_returnsDictionary_ofReplyIdToVote(self, mock_read):
+        mock_read.return_value = [(10, 1), (12, -1)]
+
+        result = votes_service.get_user_votes_in_topic(4, 1)
+
+        self.assertEqual({10: 1, 12: -1}, result)
+        self.assertEqual((4, 1), mock_read.call_args.args[1])
+
+    @patch('services.votes_service.read_query')
+    def test_returnsEmptyDictionary_whenUserHasNotVoted(self, mock_read):
+        mock_read.return_value = []
+
+        self.assertEqual({}, votes_service.get_user_votes_in_topic(4, 1))

@@ -6,6 +6,7 @@
     <link href="{{ url_for('static', path='/css/styles.css') }}"
           type="text/css" rel="stylesheet">
     {% from 'macros.html' import load_header, load_footer, load_favicon %}
+    {% from 'topic_macros.html' import author_card %}
     {{ load_favicon() }}
     <title>SkinCare Forum - {{ topic.title }}</title>
 </head>
@@ -22,11 +23,12 @@
             <p class="error">{{ error }}</p>
         {% endif %}
 
-        <article class="topic-card topic-main">
+        <article class="topic-card topic-main post-layout">
+            {{ author_card(topic.author, topic.author_role, topic.author_avatar_url) }}
+
+            <div class="post-body">
             <h1>{{ topic.title }}</h1>
-            <p class="post-info">
-                By <strong>{{ topic.author }}</strong> · {{ topic.created_at.strftime('%d %b %Y, %H:%M') }}
-            </p>
+            <p class="post-info">Posted {{ topic.created_at.strftime('%d %b %Y, %H:%M') }}</p>
 
             {% if topic.is_locked or topic.is_private %}
             <p class="topic-badges">
@@ -76,6 +78,7 @@
                 {% endif %}
             </div>
             {% endif %}
+            </div>
         </article>
 
         {% if topic.is_private %}
@@ -154,16 +157,39 @@
 
             {% for reply in topic.replies %}
             {% set is_best = reply.reply_id == best_reply_id %}
-            <article class="reply-card{% if is_best %} best-reply{% endif %}" id="reply-{{ reply.reply_id }}">
+            {% set allowed = (reply_permissions or {}).get(reply.reply_id, {}) %}
+            {% set my_vote = (my_votes or {}).get(reply.reply_id) %}
+            {% set is_own_reply = current_user and current_user.user_id == reply.author_id %}
+            <article class="reply-card post-layout{% if is_best %} best-reply{% endif %}" id="reply-{{ reply.reply_id }}">
+                {{ author_card(reply.author, reply.author_role, reply.author_avatar_url) }}
+
+                <div class="post-body">
                 {% if is_best %}
                     <p class="best-reply-badge"><span aria-hidden="true">&#9733;</span> Best reply</p>
                 {% endif %}
-                <p class="post-info">
-                    <strong>{{ reply.author }}</strong> · {{ reply.created_at.strftime('%d %b %Y, %H:%M') }}
-                </p>
+                <p class="post-info">{{ reply.created_at.strftime('%d %b %Y, %H:%M') }}</p>
                 <p class="post-content">{{ reply.content }}</p>
 
-                {% if current_user and not current_user.is_blocked %}
+                <div class="vote-bar" aria-label="Votes">
+                    {% if can_vote and not is_own_reply %}
+                        {% for value, label, symbol, count in [(1, 'Like', '&#9650;', reply.likes), (-1, 'Dislike', '&#9660;', reply.dislikes)] %}
+                        <form action="/forum/topics/{{ topic.id }}/replies/{{ reply.reply_id }}/vote" method="post">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                            <input type="hidden" name="vote" value="{{ value }}">
+                            <button class="vote-button{% if my_vote == value %} vote-active{% endif %}" type="submit"
+                                    aria-pressed="{{ 'true' if my_vote == value else 'false' }}"
+                                    title="{{ 'Take back your ' ~ label | lower if my_vote == value else label }}">
+                                <span aria-hidden="true">{{ symbol | safe }}</span> {{ label }} <strong>{{ count }}</strong>
+                            </button>
+                        </form>
+                        {% endfor %}
+                    {% else %}
+                        <span class="vote-count"><span aria-hidden="true">&#9650;</span> {{ reply.likes }} {{ 'like' if reply.likes == 1 else 'likes' }}</span>
+                        <span class="vote-count"><span aria-hidden="true">&#9660;</span> {{ reply.dislikes }} {{ 'dislike' if reply.dislikes == 1 else 'dislikes' }}</span>
+                    {% endif %}
+                </div>
+
+                {% if can_choose_best_reply or allowed.can_edit or allowed.can_delete %}
                 <div class="post-actions">
                     {% if can_choose_best_reply %}
                         {% if is_best %}
@@ -179,17 +205,19 @@
                         </form>
                         {% endif %}
                     {% endif %}
-                    {% if current_user.user_id == reply.author_id and not topic.is_locked %}
+                    {% if allowed.can_edit %}
                         <a class="button-link" href="/forum/topics/{{ topic.id }}/replies/{{ reply.reply_id }}/edit">Edit Reply</a>
                     {% endif %}
-                    {% if current_user.user_id == reply.author_id or current_user.is_admin() %}
-                    <form action="/forum/topics/{{ topic.id }}/replies/{{ reply.reply_id }}/delete" method="post">
+                    {% if allowed.can_delete %}
+                    <form action="/forum/topics/{{ topic.id }}/replies/{{ reply.reply_id }}/delete" method="post"
+                          onsubmit="return confirm('Delete this reply? This cannot be undone.');">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                         <button class="button-link delete-button" type="submit">Delete Reply</button>
                     </form>
                     {% endif %}
                 </div>
                 {% endif %}
+                </div>
             </article>
             {% else %}
                 <p class="page-description">No replies yet.</p>

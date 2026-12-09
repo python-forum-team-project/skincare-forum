@@ -25,9 +25,12 @@ def get_topic_by_id(id: int, user: User | None):
         t.content,
         t.created_at,
         t.is_locked,
-        t.is_private
+        t.is_private,
+        ro.role_name,
+        u.avatar_url
     FROM topics AS t
     JOIN users AS u ON t.author_id = u.user_id
+    JOIN roles AS ro ON ro.role_id = u.role_id
     WHERE t.topic_id = ?
     ''', (id,))
 
@@ -41,9 +44,14 @@ def get_topic_by_id(id: int, user: User | None):
         r.author_id,
         r.content,
         r.created_at,
-        u.username
+        u.username,
+        ro.role_name,
+        u.avatar_url,
+        (SELECT COUNT(*) FROM reply_votes AS v WHERE v.reply_id = r.reply_id AND v.vote = 1) AS likes,
+        (SELECT COUNT(*) FROM reply_votes AS v WHERE v.reply_id = r.reply_id AND v.vote = -1) AS dislikes
     FROM replies AS r
     JOIN users AS u ON u.user_id = r.author_id
+    JOIN roles AS ro ON ro.role_id = u.role_id
     WHERE r.topic_id = ?
     ORDER BY r.created_at, r.reply_id
     ''', (id,))
@@ -295,7 +303,7 @@ def remove_topic_member(topic_id: int, user: User, member_id: int):
 def get_topic_permissions(topic_id: int, user: User | None) -> dict:
     no_permissions = {'can_edit_topic': False, 'can_delete_topic': False, 'can_lock_topic': False,
                       'can_change_privacy': False, 'can_reply': False, 'can_manage_members': False,
-                      'can_choose_best_reply': False}
+                      'can_choose_best_reply': False, 'can_vote': False}
 
     topic = _get_topic_model(topic_id)
     if topic is None or user is None:
@@ -309,7 +317,15 @@ def get_topic_permissions(topic_id: int, user: User | None) -> dict:
             'can_change_privacy': permissions.can_change_privacy(user, topic),
             'can_reply': permissions.can_reply(user, topic, member_ids),
             'can_manage_members': permissions.can_manage_members(user, topic),
-            'can_choose_best_reply': permissions.can_choose_best_reply(user, topic)}
+            'can_choose_best_reply': permissions.can_choose_best_reply(user, topic),
+            'can_vote': permissions.can_vote(user, topic, member_ids)}
+
+
+def get_reply_permissions(replies: list, user: User | None) -> dict:
+    # reply_id -> what this user may do with that reply. The rules are C's, from permissions.py.
+    return {reply.reply_id: {'can_edit': permissions.can_edit_reply(user, reply),
+                             'can_delete': permissions.can_delete_reply(user, reply)}
+            for reply in replies}
 
 
 def get_topics_count() -> int:

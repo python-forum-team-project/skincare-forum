@@ -2,14 +2,14 @@ from fastapi import APIRouter, Request, Form
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
-from common import errors
+from common import errors, permissions
 from common.auth import get_web_current_user
 from common.csrf import csrf_context, verify_csrf
 from data.models.topics import TopicCreate, TopicUpdate
-from data.models.reply import Reply, ReplyCreate
-from services import replies_service
+from data.models.reply import Reply, ReplyCreate, ReplyUpdate
+from services import replies_service, votes_service
 from services.ai_service import summarize_topic
-from services.topics_service import (get_all_topics, get_topic_by_id, get_topic_permissions,
+from services.topics_service import (get_all_topics, get_topic_by_id, get_topic_permissions, get_reply_permissions,
                                      create_topic, update_topic, delete_topic, set_topic_lock,
                                      set_topic_privacy, get_topic_members, add_topic_member,
                                      remove_topic_member, SORT_OPTIONS)
@@ -33,6 +33,12 @@ ERROR_PAGES = {
     errors.CANNOT_MANAGE_MEMBERS: (403, 'Only the author or an admin can add or remove members, and not on a locked topic.'),
     errors.CANNOT_REPLY: (403, 'You cannot reply to this topic. It may be locked, or your account may be blocked.'),
     errors.CANNOT_CHOOSE_BEST_REPLY: (403, 'Only the author of the topic can choose its best reply.'),
+    errors.REPLY_NOT_FOUND: (404, 'This reply does not exist or has been deleted.'),
+    errors.CANNOT_EDIT_REPLY: (403, 'You can only edit your own replies.'),
+    errors.CANNOT_DELETE_REPLY: (403, 'Only the author of a reply or an admin can delete it.'),
+    errors.CANNOT_VOTE: (403, 'You cannot vote in this topic.'),
+    errors.CANNOT_VOTE_OWN_REPLY: (403, 'You cannot vote for your own reply.'),
+    errors.INVALID_VOTE: (400, 'A vote can only be a like or a dislike.'),
     errors.AI_ACCESS_DENIED: (403, errors.AI_ACCESS_DENIED),
     errors.AI_PRIVATE_TOPIC: (403, errors.AI_PRIVATE_TOPIC),
     errors.AI_NOT_ENOUGH_REPLIES: (400, errors.AI_NOT_ENOUGH_REPLIES),
@@ -71,6 +77,24 @@ def render_error(request: Request, current_user, error: str):
                                                'status_code': status_code,
                                                'message': message},
                                       status_code=status_code)
+
+
+def topic_page_context(request: Request, topic, current_user, ai_summary=None) -> dict:
+    # Everything topic.html needs. Both the normal topic page and the AI summary page use this,
+    # so a new piece of page data only has to be added here.
+    best_reply = replies_service.get_best_reply(topic.id)
+
+    return {'current_user': current_user,
+            'topic': topic,
+            # Public topics have no member list, so we only ask for one when the topic is private
+            'members': get_topic_members(topic.id, current_user) if topic.is_private else [],
+            'best_reply_id': best_reply.reply_id if best_reply else None,
+            'reply_permissions': get_reply_permissions(topic.replies, current_user),
+            'my_votes': votes_service.get_user_votes_in_topic(current_user.user_id, topic.id) if current_user else {},
+            'ai_summary': ai_summary,
+            'message': request.session.pop('message', None),
+            'error': request.session.pop('error', None),
+            **get_topic_permissions(topic.id, current_user)}
 
 
 def describe_validation_error(error: ValidationError, rules: dict = FIELD_RULES) -> str:
@@ -158,21 +182,8 @@ def topic_page(request: Request, topic_id: int):
     if isinstance(topic, str):
         return render_error(request, current_user, topic)
 
-    topic_permissions = get_topic_permissions(topic_id, current_user)
-
-    # Public topics have no member list, so we only ask for one when the topic is private
-    members = get_topic_members(topic_id, current_user) if topic.is_private else []
-    best_reply = replies_service.get_best_reply(topic_id)
-
     return templates.TemplateResponse(request=request, name='topic.html',
-                                      context={'current_user': current_user,
-                                               'topic': topic,
-                                               'members': members,
-                                               'best_reply_id': best_reply.reply_id if best_reply else None,
-                                               'ai_summary': None,
-                                               'message': request.session.pop('message', None),
-                                               'error': request.session.pop('error', None),
-                                               **topic_permissions})
+                                      context=topic_page_context(request, topic, current_user))
 
 
 
@@ -302,10 +313,8 @@ def summarize_topic_submit(request: Request, topic_id: int, csrf_token: str = Fo
     if topic.is_private:
         return render_error(request, current_user, errors.AI_PRIVATE_TOPIC)
 
-    topic_permissions = get_topic_permissions(topic_id, current_user)
-
     return templates.TemplateResponse(request=request, name='topic.html',
-                                      context={'current_user': current_user, 'topic': topic, 'ai_summary': summary, 'message': None, **topic_permissions})
+                                      context=topic_page_context(request, topic, current_user, ai_summary=summary))
 
 
 
@@ -481,3 +490,141 @@ def remove_best_reply_submit(request: Request, topic_id: int, csrf_token: str = 
 
     request.session['message'] = 'The best reply was unmarked.'
     return RedirectResponse(url=topic_url, status_code=303)
+
+
+
+# ---------- Editing, deleting and voting on replies ----------
+
+def load_reply(topic_id: int, reply_id: int):
+    # The reply must exist AND belong to the topic in the URL, otherwise /topics/1/replies/<a reply from topic 2>
+    # would let someone act on a topic they are not looking at.
+    reply = replies_service.get_by_id(reply_id)
+    if reply is None or reply.topic_id != topic_id:
+        return errors.REPLY_NOT_FOUND
+    return reply
+
+
+@web_topic_router.get('/topics/{topic_id}/replies/{reply_id}/edit', response_class=HTMLResponse)
+def edit_reply_page(request: Request, topic_id: int, reply_id: int):
+    current_user = get_web_current_user(request)
+    if current_user is None:
+        return RedirectResponse(url='/login', status_code=303)
+
+    topic = get_topic_by_id(topic_id, current_user)
+    if isinstance(topic, str):
+        return render_error(request, current_user, topic)
+
+    reply = load_reply(topic_id, reply_id)
+    if isinstance(reply, str):
+        return render_error(request, current_user, reply)
+
+    if not permissions.can_edit_reply(current_user, reply):
+        return render_error(request, current_user, errors.CANNOT_EDIT_REPLY)
+
+    return templates.TemplateResponse(request=request, name='edit_reply.html',
+                                      context={'current_user': current_user,
+                                               'topic': topic,
+                                               'reply_id': reply_id,
+                                               'content': reply.content,
+                                               'error': None})
+
+
+@web_topic_router.post('/topics/{topic_id}/replies/{reply_id}/edit')
+def edit_reply_submit(request: Request, topic_id: int, reply_id: int, content: str = Form(''),
+                      csrf_token: str = Form(...)):
+    verify_csrf(request, csrf_token)
+
+    current_user = get_web_current_user(request)
+    if current_user is None:
+        return RedirectResponse(url='/login', status_code=303)
+
+    topic = get_topic_by_id(topic_id, current_user)
+    if isinstance(topic, str):
+        return render_error(request, current_user, topic)
+
+    reply = load_reply(topic_id, reply_id)
+    if isinstance(reply, str):
+        return render_error(request, current_user, reply)
+
+    if not permissions.can_edit_reply(current_user, reply):
+        return render_error(request, current_user, errors.CANNOT_EDIT_REPLY)
+
+    try:
+        changes = ReplyUpdate(content=content.strip())
+    except ValidationError as error:
+        return templates.TemplateResponse(request=request, name='edit_reply.html',
+                                          context={'current_user': current_user,
+                                                   'topic': topic,
+                                                   'reply_id': reply_id,
+                                                   'content': content,
+                                                   'error': describe_validation_error(error, REPLY_FIELD_RULES)},
+                                          status_code=422)
+
+    replies_service.update(reply_id, changes.content)
+
+    request.session['message'] = 'Your reply was updated.'
+    return RedirectResponse(url=f'/forum/topics/{topic_id}#reply-{reply_id}', status_code=303)
+
+
+@web_topic_router.post('/topics/{topic_id}/replies/{reply_id}/delete')
+def delete_reply_submit(request: Request, topic_id: int, reply_id: int, csrf_token: str = Form(...)):
+    verify_csrf(request, csrf_token)
+
+    current_user = get_web_current_user(request)
+    if current_user is None:
+        return RedirectResponse(url='/login', status_code=303)
+
+    topic = get_topic_by_id(topic_id, current_user)
+    if isinstance(topic, str):
+        return render_error(request, current_user, topic)
+
+    reply = load_reply(topic_id, reply_id)
+    if isinstance(reply, str):
+        return render_error(request, current_user, reply)
+
+    if not permissions.can_delete_reply(current_user, reply):
+        return render_error(request, current_user, errors.CANNOT_DELETE_REPLY)
+
+    # The database also removes its votes, and its best-reply mark if it had one (ON DELETE CASCADE)
+    replies_service.delete(reply_id)
+
+    request.session['message'] = 'The reply was deleted.'
+    return RedirectResponse(url=f'/forum/topics/{topic_id}', status_code=303)
+
+
+@web_topic_router.post('/topics/{topic_id}/replies/{reply_id}/vote')
+def vote_reply_submit(request: Request, topic_id: int, reply_id: int, vote: int = Form(...),
+                      csrf_token: str = Form(...)):
+    verify_csrf(request, csrf_token)
+
+    # Forms send text, and FastAPI turns '1' into the int 1 for us. Literal[1, -1] would not accept the
+    # text '1', so we take an int and check the two allowed values ourselves.
+    if vote not in (1, -1):
+        return render_error(request, get_web_current_user(request), errors.INVALID_VOTE)
+
+    current_user = get_web_current_user(request)
+    if current_user is None:
+        return RedirectResponse(url='/login', status_code=303)
+
+    topic = get_topic_by_id(topic_id, current_user)
+    if isinstance(topic, str):
+        return render_error(request, current_user, topic)
+
+    reply = load_reply(topic_id, reply_id)
+    if isinstance(reply, str):
+        return render_error(request, current_user, reply)
+
+    if reply.author_id == current_user.user_id:
+        return render_error(request, current_user, errors.CANNOT_VOTE_OWN_REPLY)
+
+    if not get_topic_permissions(topic_id, current_user)['can_vote']:
+        return render_error(request, current_user, errors.CANNOT_VOTE)
+
+    # Clicking the button you already chose takes your vote back; otherwise it is saved (or switched)
+    current_vote = votes_service.get_vote(current_user.user_id, reply_id)
+    if current_vote is not None and current_vote.vote == vote:
+        votes_service.remove_vote(current_user.user_id, reply_id)
+    else:
+        votes_service.vote(current_user.user_id, reply_id, vote)
+
+    return RedirectResponse(url=f'/forum/topics/{topic_id}#reply-{reply_id}', status_code=303)

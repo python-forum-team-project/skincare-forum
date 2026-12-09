@@ -6,6 +6,7 @@
     <link href="{{ url_for('static', path='/css/styles.css') }}"
           type="text/css" rel="stylesheet">
     {% from 'macros.html' import load_header, load_footer, load_favicon %}
+    {% from 'topic_macros.html' import reply_form %}
     {{ load_favicon() }}
     <title>SkinCare Forum - Add Reply</title>
 </head>
@@ -22,27 +23,7 @@
             <p class="post-content">{{ topic.content | truncate(300) }}</p>
         </article>
 
-        <div class="grid-form-container post-form">
-            {% if error %}
-                <p class="error">{{ error }}</p>
-            {% endif %}
-
-            <form action="/forum/topics/{{ topic.id }}/replies/create" method="post">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                <div class="grid-container-lr">
-                    <fieldset>
-                        <label for="content">Your reply</label>
-                        <textarea id="content" name="content" rows="8"
-                                  minlength="2" maxlength="8192" required
-                                  placeholder="Share your experience or answer the question.">{{ content }}</textarea>
-                        <small class="field-hint">2 to 8192 characters</small>
-                    </fieldset>
-                    <fieldset>
-                        <button type="submit">Post Reply</button>
-                    </fieldset>
-                </div>
-            </form>
-        </div>
+        {{ reply_form('/forum/topics/' ~ topic.id ~ '/replies/create', 'Post Reply', content, error, csrf_token) }}
     </main>
 
     {{ load_footer() }}
