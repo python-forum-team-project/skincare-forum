@@ -661,13 +661,14 @@ class GetTopicPermissions_Should(unittest.TestCase):
         self.assertFalse(any(result.values()))
         mock_members.assert_not_called()
 
-    def test_authorCanEditDeleteChangePrivacyReplyAndManageMembers_butNotLock(self, mock_get, mock_members):
+    def test_authorCanDoEverything_exceptLock(self, mock_get, mock_members):
         mock_get.return_value = make_topic(author_id=4)
 
         result = topics_service.get_topic_permissions(1, make_user(user_id=4))
 
         self.assertEqual({'can_edit_topic': True, 'can_delete_topic': True, 'can_lock_topic': False,
-                          'can_change_privacy': True, 'can_reply': True, 'can_manage_members': True}, result)
+                          'can_change_privacy': True, 'can_reply': True, 'can_manage_members': True,
+                          'can_choose_best_reply': True}, result)
 
     def test_adminCanDeleteLockChangePrivacyAndManageMembers_butNotEditOthersTopic(self, mock_get, mock_members):
         mock_get.return_value = make_topic(author_id=4)
@@ -675,7 +676,8 @@ class GetTopicPermissions_Should(unittest.TestCase):
         result = topics_service.get_topic_permissions(1, make_user(user_id=1, role='admin'))
 
         self.assertEqual({'can_edit_topic': False, 'can_delete_topic': True, 'can_lock_topic': True,
-                          'can_change_privacy': True, 'can_reply': True, 'can_manage_members': True}, result)
+                          'can_change_privacy': True, 'can_reply': True, 'can_manage_members': True,
+                          'can_choose_best_reply': False}, result)
 
     def test_otherUserCanOnlyReply_toPublicTopic(self, mock_get, mock_members):
         mock_get.return_value = make_topic(author_id=4)
@@ -683,7 +685,8 @@ class GetTopicPermissions_Should(unittest.TestCase):
         result = topics_service.get_topic_permissions(1, make_user(user_id=7))
 
         self.assertEqual({'can_edit_topic': False, 'can_delete_topic': False, 'can_lock_topic': False,
-                          'can_change_privacy': False, 'can_reply': True, 'can_manage_members': False}, result)
+                          'can_change_privacy': False, 'can_reply': True, 'can_manage_members': False,
+                          'can_choose_best_reply': False}, result)
 
     def test_nobodyCanReply_whenTopicIsLocked(self, mock_get, mock_members):
         mock_get.return_value = make_topic(author_id=4, is_locked=True)

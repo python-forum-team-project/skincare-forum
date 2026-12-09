@@ -6,6 +6,8 @@ from common import errors
 from common.auth import get_web_current_user
 from common.csrf import csrf_context, verify_csrf
 from data.models.topics import TopicCreate, TopicUpdate
+from data.models.reply import Reply, ReplyCreate
+from services import replies_service
 from services.ai_service import summarize_topic
 from services.topics_service import (get_all_topics, get_topic_by_id, get_topic_permissions,
                                      create_topic, update_topic, delete_topic, set_topic_lock,
@@ -29,6 +31,8 @@ ERROR_PAGES = {
     errors.CANNOT_LOCK_TOPIC: (403, 'Only admins can lock or unlock topics.'),
     errors.CANNOT_CHANGE_PRIVACY: (403, 'Only the author or an admin can change who can see this topic.'),
     errors.CANNOT_MANAGE_MEMBERS: (403, 'Only the author or an admin can add or remove members, and not on a locked topic.'),
+    errors.CANNOT_REPLY: (403, 'You cannot reply to this topic. It may be locked, or your account may be blocked.'),
+    errors.CANNOT_CHOOSE_BEST_REPLY: (403, 'Only the author of the topic can choose its best reply.'),
     errors.AI_ACCESS_DENIED: (403, errors.AI_ACCESS_DENIED),
     errors.AI_PRIVATE_TOPIC: (403, errors.AI_PRIVATE_TOPIC),
     errors.AI_NOT_ENOUGH_REPLIES: (400, errors.AI_NOT_ENOUGH_REPLIES),
@@ -53,6 +57,11 @@ FIELD_RULES = {
     'content': 'The content must be between 32 and 8192 characters.',
 }
 
+# Replies have their own limit for 'content', so they get their own rules
+REPLY_FIELD_RULES = {
+    'content': 'Your reply must be between 2 and 8192 characters.',
+}
+
 
 def render_error(request: Request, current_user, error: str):
     status_code, message = ERROR_PAGES[error]
@@ -64,11 +73,11 @@ def render_error(request: Request, current_user, error: str):
                                       status_code=status_code)
 
 
-def describe_validation_error(error: ValidationError) -> str:
+def describe_validation_error(error: ValidationError, rules: dict = FIELD_RULES) -> str:
     messages = []
     for problem in error.errors():
         field = problem['loc'][0]
-        message = FIELD_RULES.get(field, 'Please check the form and try again.')
+        message = rules.get(field, 'Please check the form and try again.')
         if message not in messages:
             messages.append(message)
 
@@ -153,11 +162,13 @@ def topic_page(request: Request, topic_id: int):
 
     # Public topics have no member list, so we only ask for one when the topic is private
     members = get_topic_members(topic_id, current_user) if topic.is_private else []
+    best_reply = replies_service.get_best_reply(topic_id)
 
     return templates.TemplateResponse(request=request, name='topic.html',
                                       context={'current_user': current_user,
                                                'topic': topic,
                                                'members': members,
+                                               'best_reply_id': best_reply.reply_id if best_reply else None,
                                                'ai_summary': None,
                                                'message': request.session.pop('message', None),
                                                'error': request.session.pop('error', None),
@@ -359,4 +370,114 @@ def remove_member_submit(request: Request, topic_id: int, member_id: int, csrf_t
         return RedirectResponse(url='/forum/topics', status_code=303)
 
     request.session['message'] = 'The member was removed.'
+    return RedirectResponse(url=topic_url, status_code=303)
+
+
+# ---------- Replies ----------
+
+@web_topic_router.get('/topics/{topic_id}/replies/create', response_class=HTMLResponse)
+def create_reply_page(request: Request, topic_id: int):
+    current_user = get_web_current_user(request)
+    if current_user is None:
+        return RedirectResponse(url='/login', status_code=303)
+
+    topic = get_topic_by_id(topic_id, current_user)
+    if isinstance(topic, str):
+        return render_error(request, current_user, topic)
+
+    if not get_topic_permissions(topic_id, current_user)['can_reply']:
+        return render_error(request, current_user, errors.CANNOT_REPLY)
+
+    return templates.TemplateResponse(request=request, name='create_reply.html',
+                                      context={'current_user': current_user,
+                                               'topic': topic,
+                                               'content': '',
+                                               'error': None})
+
+
+@web_topic_router.post('/topics/{topic_id}/replies/create')
+def create_reply_submit(request: Request, topic_id: int, content: str = Form(''),
+                        csrf_token: str = Form(...)):
+    verify_csrf(request, csrf_token)
+
+    current_user = get_web_current_user(request)
+    if current_user is None:
+        return RedirectResponse(url='/login', status_code=303)
+
+    topic = get_topic_by_id(topic_id, current_user)
+    if isinstance(topic, str):
+        return render_error(request, current_user, topic)
+
+    if not get_topic_permissions(topic_id, current_user)['can_reply']:
+        return render_error(request, current_user, errors.CANNOT_REPLY)
+
+    try:
+        new_reply = ReplyCreate(content=content.strip())
+    except ValidationError as error:
+        return templates.TemplateResponse(request=request, name='create_reply.html',
+                                          context={'current_user': current_user,
+                                                   'topic': topic,
+                                                   'content': content,
+                                                   'error': describe_validation_error(error, REPLY_FIELD_RULES)},
+                                          status_code=422)
+
+    created = replies_service.create(Reply(topic_id=topic_id, author_id=current_user.user_id,
+                                           content=new_reply.content))
+
+    request.session['message'] = 'Your reply was posted.'
+    return RedirectResponse(url=f'/forum/topics/{topic_id}#reply-{created.reply_id}', status_code=303)
+
+
+# ---------- Best reply ----------
+
+@web_topic_router.post('/topics/{topic_id}/best-reply')
+def choose_best_reply_submit(request: Request, topic_id: int, reply_id: int = Form(...),
+                             csrf_token: str = Form(...)):
+    verify_csrf(request, csrf_token)
+
+    current_user = get_web_current_user(request)
+    if current_user is None:
+        return RedirectResponse(url='/login', status_code=303)
+
+    topic = get_topic_by_id(topic_id, current_user)
+    if isinstance(topic, str):
+        return render_error(request, current_user, topic)
+
+    if not get_topic_permissions(topic_id, current_user)['can_choose_best_reply']:
+        return render_error(request, current_user, errors.CANNOT_CHOOSE_BEST_REPLY)
+
+    topic_url = f'/forum/topics/{topic_id}'
+    if not replies_service.belongs_to_topic(reply_id, topic_id):
+        request.session['error'] = 'That reply is not part of this topic.'
+        return RedirectResponse(url=topic_url, status_code=303)
+
+    replies_service.set_best_reply(topic_id, reply_id)
+
+    request.session['message'] = 'You marked the best reply.'
+    return RedirectResponse(url=f'{topic_url}#reply-{reply_id}', status_code=303)
+
+
+@web_topic_router.post('/topics/{topic_id}/best-reply/remove')
+def remove_best_reply_submit(request: Request, topic_id: int, csrf_token: str = Form(...)):
+    verify_csrf(request, csrf_token)
+
+    current_user = get_web_current_user(request)
+    if current_user is None:
+        return RedirectResponse(url='/login', status_code=303)
+
+    topic = get_topic_by_id(topic_id, current_user)
+    if isinstance(topic, str):
+        return render_error(request, current_user, topic)
+
+    if not get_topic_permissions(topic_id, current_user)['can_choose_best_reply']:
+        return render_error(request, current_user, errors.CANNOT_CHOOSE_BEST_REPLY)
+
+    topic_url = f'/forum/topics/{topic_id}'
+    if replies_service.get_best_reply(topic_id) is None:
+        request.session['error'] = 'This topic has no best reply.'
+        return RedirectResponse(url=topic_url, status_code=303)
+
+    replies_service.remove_best_reply(topic_id)
+
+    request.session['message'] = 'The best reply was unmarked.'
     return RedirectResponse(url=topic_url, status_code=303)

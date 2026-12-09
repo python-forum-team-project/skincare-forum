@@ -91,6 +91,7 @@ class WebTopicsPage_Should(unittest.TestCase):
         self.assertFalse(mock_template.call_args.kwargs['context']['has_next_page'])
 
 
+@patch('routers.web.web_topic_routers.replies_service.get_best_reply', new=Mock(return_value=None))
 @patch('routers.web.web_topic_routers.get_topic_members', new=Mock(return_value=[]))
 @patch('routers.web.web_topic_routers.templates.TemplateResponse')
 @patch('routers.web.web_topic_routers.get_topic_permissions')
@@ -112,7 +113,7 @@ class WebTopicPage_Should(unittest.TestCase):
         mock_perms.assert_called_once_with(5, None)
         mock_template.assert_called_once_with(request=request, name='topic.html',
                                               context={'current_user': None, 'topic': topic, 'members': [],
-                                                       'ai_summary': None, 'message': None, 'error': None,
+                                                       'best_reply_id': None, 'ai_summary': None, 'message': None, 'error': None,
                                                        'can_edit_topic': True, 'can_reply': False})
 
     def test_passesLoggedInUser_toServices(self, mock_user, mock_get, mock_perms, mock_template):
@@ -510,6 +511,7 @@ class WebTopicSummary_Should(unittest.TestCase):
         self.mock_display_topic = self.enterContext(patch('routers.web.web_topic_routers.get_topic_by_id',
                                                           return_value=self.topic))
         self.enterContext(patch('routers.web.web_topic_routers.get_topic_members', return_value=[]))
+        self.enterContext(patch('routers.web.web_topic_routers.replies_service.get_best_reply', return_value=None))
         self.mock_permissions = self.enterContext(patch('routers.web.web_topic_routers.get_topic_permissions',
                                                         return_value={}))
         self.mock_prepared_topic = self.enterContext(patch('services.ai_service.get_topic_by_id',
@@ -703,6 +705,7 @@ def make_private_topic_response(topic_id=42):
                          created_at=datetime(2026, 12, 9, 15, 0), is_locked=False, is_private=True)
 
 
+@patch('routers.web.web_topic_routers.replies_service.get_best_reply', new=Mock(return_value=None))
 @patch('routers.web.web_topic_routers.templates.TemplateResponse')
 @patch('routers.web.web_topic_routers.get_topic_members')
 @patch('routers.web.web_topic_routers.get_topic_permissions', return_value={})
@@ -888,3 +891,262 @@ class WebRemoveMember_Should(unittest.TestCase):
         mock_remove.assert_called_once_with(42, member, 6)
         self.assertEqual('/forum/topics', response.headers['location'])
         self.assertEqual('You left the topic.', request.session['message'])
+
+
+@patch('routers.web.web_topic_routers.get_topic_members', new=Mock(return_value=[]))
+@patch('routers.web.web_topic_routers.templates.TemplateResponse')
+@patch('routers.web.web_topic_routers.replies_service.get_best_reply')
+@patch('routers.web.web_topic_routers.get_topic_permissions', return_value={})
+@patch('routers.web.web_topic_routers.get_topic_by_id')
+@patch('routers.web.web_topic_routers.get_web_current_user', return_value=None)
+class WebTopicPageBestReply_Should(unittest.TestCase):
+
+    def test_passesBestReplyId_whenTopicHasOne(self, mock_user, mock_get, mock_perms, mock_best, mock_template):
+        mock_get.return_value = make_topic_response()
+        mock_best.return_value = Mock(reply_id=17)
+
+        web_topic_routers.topic_page(make_request(), 42)
+
+        mock_best.assert_called_once_with(42)
+        self.assertEqual(17, mock_template.call_args.kwargs['context']['best_reply_id'])
+
+    def test_passesNone_whenTopicHasNoBestReply(self, mock_user, mock_get, mock_perms, mock_best, mock_template):
+        mock_get.return_value = make_topic_response()
+        mock_best.return_value = None
+
+        web_topic_routers.topic_page(make_request(), 42)
+
+        self.assertIsNone(mock_template.call_args.kwargs['context']['best_reply_id'])
+
+
+@patch('routers.web.web_topic_routers.templates.TemplateResponse')
+@patch('routers.web.web_topic_routers.get_topic_permissions')
+@patch('routers.web.web_topic_routers.get_topic_by_id')
+@patch('routers.web.web_topic_routers.get_web_current_user')
+class WebCreateReplyPage_Should(unittest.TestCase):
+
+    def test_redirectsGuest_toLogin(self, mock_user, mock_get, mock_perms, mock_template):
+        mock_user.return_value = None
+
+        response = web_topic_routers.create_reply_page(make_request(), 42)
+
+        self.assertEqual('/login', response.headers['location'])
+        mock_get.assert_not_called()
+
+    def test_showsErrorPage_whenTopicCannotBeViewed(self, mock_user, mock_get, mock_perms, mock_template):
+        mock_user.return_value = make_user()
+        mock_get.return_value = errors.TOPIC_NOT_FOUND
+
+        web_topic_routers.create_reply_page(make_request(), 42)
+
+        self.assertEqual(404, mock_template.call_args.kwargs['status_code'])
+        mock_perms.assert_not_called()
+
+    def test_showsForbiddenPage_whenUserCannotReply(self, mock_user, mock_get, mock_perms, mock_template):
+        mock_user.return_value = make_user()
+        mock_get.return_value = make_topic_response()
+        mock_perms.return_value = {'can_reply': False}
+
+        web_topic_routers.create_reply_page(make_request(), 42)
+
+        kwargs = mock_template.call_args.kwargs
+        self.assertEqual('error.html', kwargs['name'])
+        self.assertEqual(403, kwargs['status_code'])
+
+    def test_rendersEmptyForm_withTheTopic(self, mock_user, mock_get, mock_perms, mock_template):
+        user = make_user()
+        mock_user.return_value = user
+        topic = make_topic_response()
+        mock_get.return_value = topic
+        mock_perms.return_value = {'can_reply': True}
+        request = make_request()
+
+        web_topic_routers.create_reply_page(request, 42)
+
+        mock_template.assert_called_once_with(request=request, name='create_reply.html',
+                                              context={'current_user': user, 'topic': topic,
+                                                       'content': '', 'error': None})
+
+
+@patch('routers.web.web_topic_routers.templates.TemplateResponse')
+@patch('routers.web.web_topic_routers.replies_service.create')
+@patch('routers.web.web_topic_routers.get_topic_permissions')
+@patch('routers.web.web_topic_routers.get_topic_by_id')
+@patch('routers.web.web_topic_routers.get_web_current_user')
+class WebCreateReplySubmit_Should(unittest.TestCase):
+
+    def test_rejectsInvalidCsrfToken(self, mock_user, mock_get, mock_perms, mock_create, mock_template):
+        with self.assertRaises(HTTPException):
+            web_topic_routers.create_reply_submit(make_request(), 42, 'Great tip!', 'wrong-token')
+
+        mock_create.assert_not_called()
+
+    def test_redirectsGuest_toLogin(self, mock_user, mock_get, mock_perms, mock_create, mock_template):
+        mock_user.return_value = None
+
+        response = web_topic_routers.create_reply_submit(make_request(), 42, 'Great tip!', 'test-csrf')
+
+        self.assertEqual('/login', response.headers['location'])
+        mock_create.assert_not_called()
+
+    def test_showsErrorPage_whenTopicCannotBeViewed(self, mock_user, mock_get, mock_perms, mock_create, mock_template):
+        mock_user.return_value = make_user()
+        mock_get.return_value = errors.CANNOT_VIEW_TOPIC
+
+        web_topic_routers.create_reply_submit(make_request(), 42, 'Great tip!', 'test-csrf')
+
+        self.assertEqual(403, mock_template.call_args.kwargs['status_code'])
+        mock_create.assert_not_called()
+
+    def test_showsForbiddenPage_whenUserCannotReply(self, mock_user, mock_get, mock_perms, mock_create, mock_template):
+        mock_user.return_value = make_user()
+        mock_get.return_value = make_topic_response()
+        mock_perms.return_value = {'can_reply': False}
+
+        web_topic_routers.create_reply_submit(make_request(), 42, 'Great tip!', 'test-csrf')
+
+        self.assertEqual('error.html', mock_template.call_args.kwargs['name'])
+        mock_create.assert_not_called()
+
+    def test_reshowsForm_withReplyRule_whenTooShort(self, mock_user, mock_get, mock_perms, mock_create, mock_template):
+        user = make_user()
+        mock_user.return_value = user
+        topic = make_topic_response()
+        mock_get.return_value = topic
+        mock_perms.return_value = {'can_reply': True}
+        request = make_request()
+
+        web_topic_routers.create_reply_submit(request, 42, ' x ', 'test-csrf')
+
+        mock_create.assert_not_called()
+        mock_template.assert_called_once_with(request=request, name='create_reply.html',
+                                              context={'current_user': user, 'topic': topic, 'content': ' x ',
+                                                       'error': web_topic_routers.REPLY_FIELD_RULES['content']},
+                                              status_code=422)
+
+    def test_postsReply_andJumpsToIt(self, mock_user, mock_get, mock_perms, mock_create, mock_template):
+        user = make_user(user_id=6)
+        mock_user.return_value = user
+        mock_get.return_value = make_topic_response()
+        mock_perms.return_value = {'can_reply': True}
+        mock_create.return_value = Mock(reply_id=99)
+        request = make_request()
+
+        response = web_topic_routers.create_reply_submit(request, 42, '  Try a gel moisturizer.  ', 'test-csrf')
+
+        saved = mock_create.call_args.args[0]
+        self.assertEqual((42, 6, 'Try a gel moisturizer.'), (saved.topic_id, saved.author_id, saved.content))
+        self.assertEqual(303, response.status_code)
+        self.assertEqual('/forum/topics/42#reply-99', response.headers['location'])
+        self.assertEqual('Your reply was posted.', request.session['message'])
+
+
+class WebBestReply_Should(unittest.TestCase):
+    """Choosing and unmarking the best reply share the same first steps, so they share these tests."""
+
+    ROUTES = [('choose_best_reply_submit', (17,)), ('remove_best_reply_submit', ())]
+
+    def call(self, route_name, extra, request, csrf_token='test-csrf'):
+        return getattr(web_topic_routers, route_name)(request, 42, *extra, csrf_token)
+
+    def test_rejectInvalidCsrfToken(self):
+        for route_name, extra in self.ROUTES:
+            with self.subTest(route=route_name), self.assertRaises(HTTPException):
+                self.call(route_name, extra, make_request(), csrf_token='wrong-token')
+
+    def test_redirectGuest_toLogin(self):
+        for route_name, extra in self.ROUTES:
+            with self.subTest(route=route_name), \
+                 patch('routers.web.web_topic_routers.get_web_current_user', return_value=None):
+                response = self.call(route_name, extra, make_request())
+
+                self.assertEqual('/login', response.headers['location'])
+
+    def test_showErrorPage_whenTopicCannotBeViewed(self):
+        for route_name, extra in self.ROUTES:
+            with self.subTest(route=route_name), \
+                 patch('routers.web.web_topic_routers.get_web_current_user', return_value=make_user()), \
+                 patch('routers.web.web_topic_routers.get_topic_by_id', return_value=errors.TOPIC_NOT_FOUND), \
+                 patch('routers.web.web_topic_routers.templates.TemplateResponse') as mock_template:
+                self.call(route_name, extra, make_request())
+
+                self.assertEqual(404, mock_template.call_args.kwargs['status_code'])
+
+    def test_showForbiddenPage_whenUserIsNotTheAuthor(self):
+        for route_name, extra in self.ROUTES:
+            with self.subTest(route=route_name), \
+                 patch('routers.web.web_topic_routers.get_web_current_user', return_value=make_user(user_id=7)), \
+                 patch('routers.web.web_topic_routers.get_topic_by_id', return_value=make_topic_response()), \
+                 patch('routers.web.web_topic_routers.get_topic_permissions', return_value={'can_choose_best_reply': False}), \
+                 patch('routers.web.web_topic_routers.replies_service') as mock_replies, \
+                 patch('routers.web.web_topic_routers.templates.TemplateResponse') as mock_template:
+                self.call(route_name, extra, make_request())
+
+                kwargs = mock_template.call_args.kwargs
+                self.assertEqual('error.html', kwargs['name'])
+                self.assertEqual(403, kwargs['status_code'])
+                mock_replies.set_best_reply.assert_not_called()
+                mock_replies.remove_best_reply.assert_not_called()
+
+
+@patch('routers.web.web_topic_routers.replies_service')
+@patch('routers.web.web_topic_routers.get_topic_permissions', return_value={'can_choose_best_reply': True})
+@patch('routers.web.web_topic_routers.get_topic_by_id')
+@patch('routers.web.web_topic_routers.get_web_current_user')
+class WebChooseBestReply_Should(unittest.TestCase):
+
+    def test_showsNote_whenReplyIsFromAnotherTopic(self, mock_user, mock_get, mock_perms, mock_replies):
+        mock_user.return_value = make_user()
+        mock_get.return_value = make_topic_response()
+        mock_replies.belongs_to_topic.return_value = False
+        request = make_request()
+
+        response = web_topic_routers.choose_best_reply_submit(request, 42, 17, 'test-csrf')
+
+        mock_replies.belongs_to_topic.assert_called_once_with(17, 42)
+        mock_replies.set_best_reply.assert_not_called()
+        self.assertEqual('/forum/topics/42', response.headers['location'])
+        self.assertEqual('That reply is not part of this topic.', request.session['error'])
+
+    def test_marksBestReply_andJumpsToIt(self, mock_user, mock_get, mock_perms, mock_replies):
+        mock_user.return_value = make_user()
+        mock_get.return_value = make_topic_response()
+        mock_replies.belongs_to_topic.return_value = True
+        request = make_request()
+
+        response = web_topic_routers.choose_best_reply_submit(request, 42, 17, 'test-csrf')
+
+        mock_replies.set_best_reply.assert_called_once_with(42, 17)
+        self.assertEqual('/forum/topics/42#reply-17', response.headers['location'])
+        self.assertEqual('You marked the best reply.', request.session['message'])
+
+
+@patch('routers.web.web_topic_routers.replies_service')
+@patch('routers.web.web_topic_routers.get_topic_permissions', return_value={'can_choose_best_reply': True})
+@patch('routers.web.web_topic_routers.get_topic_by_id')
+@patch('routers.web.web_topic_routers.get_web_current_user')
+class WebRemoveBestReply_Should(unittest.TestCase):
+
+    def test_showsNote_whenThereIsNoBestReply(self, mock_user, mock_get, mock_perms, mock_replies):
+        mock_user.return_value = make_user()
+        mock_get.return_value = make_topic_response()
+        mock_replies.get_best_reply.return_value = None
+        request = make_request()
+
+        response = web_topic_routers.remove_best_reply_submit(request, 42, 'test-csrf')
+
+        mock_replies.remove_best_reply.assert_not_called()
+        self.assertEqual('This topic has no best reply.', request.session['error'])
+        self.assertEqual('/forum/topics/42', response.headers['location'])
+
+    def test_unmarksBestReply(self, mock_user, mock_get, mock_perms, mock_replies):
+        mock_user.return_value = make_user()
+        mock_get.return_value = make_topic_response()
+        mock_replies.get_best_reply.return_value = Mock(reply_id=17)
+        request = make_request()
+
+        response = web_topic_routers.remove_best_reply_submit(request, 42, 'test-csrf')
+
+        mock_replies.remove_best_reply.assert_called_once_with(42)
+        self.assertEqual('/forum/topics/42', response.headers['location'])
+        self.assertEqual('The best reply was unmarked.', request.session['message'])

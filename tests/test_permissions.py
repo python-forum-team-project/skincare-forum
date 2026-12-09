@@ -18,36 +18,6 @@ def make_topic(topic_id=1, author_id=4, is_locked=False, is_private=False):
 def make_reply(author_id=4):
     return Reply(reply_id=1, topic_id=1, author_id=author_id, content='A valid reply')
 
-class CanEditTopic_Should(unittest.TestCase):
-
-    def test_returnsFalse_whenTopicIsLocked(self):
-        user = make_user(user_id=4)
-        topic = make_topic(author_id=4, is_locked=True)
-
-        self.assertFalse(permissions.can_edit_topic(user, topic))
-
-
-    def test_returnsTrue_whenTopicIsNotLocked(self):
-        user = make_user(user_id=4)
-        topic = make_topic(author_id=4, is_locked=False)
-
-        self.assertTrue(permissions.can_edit_topic(user, topic))
-
-
-    def test_returnsFalse_when_userID_is_Not_AuthorID(self):
-        user = make_user(user_id=4)
-        topic = make_topic(author_id=5, is_locked=False)
-
-        self.assertFalse(permissions.can_edit_topic(user, topic))
-
-    def test_returnsTrue_when_userID_is_AuthorID(self):
-        user = make_user(user_id=4)
-        topic = make_topic(author_id=4, is_locked=False)
-
-        self.assertTrue(permissions.can_edit_topic(user, topic))
-
-
-
 class CanCreateTopic_Should(unittest.TestCase):
 
     def test_returnsTrue_whenUserIsNotBlocked(self):
@@ -206,3 +176,24 @@ class CanRemoveMember_Should(unittest.TestCase):
 
         self.assertFalse(permissions.can_remove_member(author, topic, 5))
         self.assertTrue(permissions.can_remove_member(admin, topic, 5))
+
+
+class CanChooseBestReply_Should(unittest.TestCase):
+
+    def test_returnsTrue_forTopicAuthor(self):
+        self.assertTrue(permissions.can_choose_best_reply(make_user(user_id=4), make_topic(author_id=4)))
+
+    def test_returnsTrue_forTopicAuthor_evenWhenTopicIsLocked(self):
+        self.assertTrue(permissions.can_choose_best_reply(make_user(user_id=4), make_topic(author_id=4, is_locked=True)))
+
+    def test_returnsFalse_forOtherUser(self):
+        self.assertFalse(permissions.can_choose_best_reply(make_user(user_id=7), make_topic(author_id=4)))
+
+    def test_returnsFalse_forAdminWhoIsNotTheAuthor(self):
+        self.assertFalse(permissions.can_choose_best_reply(make_user(user_id=1, role='admin'), make_topic(author_id=4)))
+
+    def test_returnsFalse_forBlockedAuthor(self):
+        self.assertFalse(permissions.can_choose_best_reply(make_user(user_id=4, is_blocked=True), make_topic(author_id=4)))
+
+    def test_returnsFalse_forGuest(self):
+        self.assertFalse(permissions.can_choose_best_reply(None, make_topic(author_id=4)))

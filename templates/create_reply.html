@@ -13,29 +13,36 @@
     {{ load_header(current_user, csrf_token) }}
 
     <main>
+        <p class="breadcrumb"><a href="/forum/topics/{{ topic.id }}">&larr; Back to the topic</a></p>
         <h1>Add Reply</h1>
-        <p class="page-description">Reply to: {{ topic.title }}</p>
 
-        {% if error %}
-            <p class="error">{{ error }}</p>
-        {% endif %}
+        <article class="topic-card reply-context">
+            <p class="post-info">Replying to <strong>{{ topic.author }}</strong></p>
+            <h2>{{ topic.title }}</h2>
+            <p class="post-content">{{ topic.content | truncate(300) }}</p>
+        </article>
 
         <div class="grid-form-container post-form">
-            <form action="/topics/{{ topic.id }}/replies/create" method="post">
+            {% if error %}
+                <p class="error">{{ error }}</p>
+            {% endif %}
+
+            <form action="/forum/topics/{{ topic.id }}/replies/create" method="post">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                 <div class="grid-container-lr">
                     <fieldset>
-                        <label for="content">Your Reply</label>
-                        <textarea id="content" name="content" rows="8" required>{{ content }}</textarea>
+                        <label for="content">Your reply</label>
+                        <textarea id="content" name="content" rows="8"
+                                  minlength="2" maxlength="8192" required
+                                  placeholder="Share your experience or answer the question.">{{ content }}</textarea>
+                        <small class="field-hint">2 to 8192 characters</small>
                     </fieldset>
                     <fieldset>
-                        <button type="submit">Add Reply</button>
+                        <button type="submit">Post Reply</button>
                     </fieldset>
                 </div>
             </form>
         </div>
-
-        <p class="page-description"><a href="/topics/{{ topic.id }}">Back to Topic</a></p>
     </main>
 
     {{ load_footer() }}

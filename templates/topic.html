@@ -153,7 +153,11 @@
             <h2>{{ topic.replies | length }} {{ 'Reply' if topic.replies | length == 1 else 'Replies' }}</h2>
 
             {% for reply in topic.replies %}
-            <article class="reply-card" id="reply-{{ reply.reply_id }}">
+            {% set is_best = reply.reply_id == best_reply_id %}
+            <article class="reply-card{% if is_best %} best-reply{% endif %}" id="reply-{{ reply.reply_id }}">
+                {% if is_best %}
+                    <p class="best-reply-badge"><span aria-hidden="true">&#9733;</span> Best reply</p>
+                {% endif %}
                 <p class="post-info">
                     <strong>{{ reply.author }}</strong> · {{ reply.created_at.strftime('%d %b %Y, %H:%M') }}
                 </p>
@@ -161,6 +165,20 @@
 
                 {% if current_user and not current_user.is_blocked %}
                 <div class="post-actions">
+                    {% if can_choose_best_reply %}
+                        {% if is_best %}
+                        <form action="/forum/topics/{{ topic.id }}/best-reply/remove" method="post">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                            <button class="button-link" type="submit">Unmark Best Reply</button>
+                        </form>
+                        {% else %}
+                        <form action="/forum/topics/{{ topic.id }}/best-reply" method="post">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                            <input type="hidden" name="reply_id" value="{{ reply.reply_id }}">
+                            <button class="button-link" type="submit">Mark as Best Reply</button>
+                        </form>
+                        {% endif %}
+                    {% endif %}
                     {% if current_user.user_id == reply.author_id and not topic.is_locked %}
                         <a class="button-link" href="/forum/topics/{{ topic.id }}/replies/{{ reply.reply_id }}/edit">Edit Reply</a>
                     {% endif %}
