@@ -45,3 +45,6 @@ class ReplyUpdate(BaseModel):
 
 class VoteCreate(BaseModel):
     vote: Literal[1, -1]
+    
+class BestReplyCreate(BaseModel):
+    reply_id: int

@@ -6,7 +6,7 @@ from fastapi import HTTPException
 with patch.dict('os.environ', {'JWT_SECRET': 'test-secret'}):
     from routers.api import replies_routers, stats_routers
 
-from data.models.reply import Reply, ReplyCreate, ReplyUpdate, VoteCreate
+from data.models.reply import Reply, ReplyCreate, ReplyUpdate, VoteCreate, BestReplyCreate
 from data.models.user import User
 
 
@@ -199,6 +199,129 @@ class RepliesRouters_Should(unittest.TestCase):
 
         self.assertEqual(404, ctx.exception.status_code)
         mock_votes.remove_vote.assert_not_called()
+        
+    def test_getUserReplies_returnsRepliesOfUser(self, mock_service):
+        mock_service.get_public_by_author.return_value = [make_reply(author_id=4)]
+
+        result = replies_routers.get_user_replies(4)
+
+        self.assertEqual([make_reply(author_id=4)], result)
+        mock_service.get_public_by_author.assert_called_once_with(4)
+        
+        
+    def test_getBestReply_returnsBestReply(self, mock_service):
+        set_topic(mock_service)
+        mock_service.get_best_reply.return_value = make_reply()
+        result = replies_routers.get_best_reply(1,None)
+        self.assertEqual(make_reply(), result)
+        
+    def test_getBestReply_raises404_whenNoBestReply(self, mock_service):
+        set_topic(mock_service)
+        mock_service.get_best_reply.return_value = None
+        with self.assertRaises(HTTPException) as ctx:
+            replies_routers.get_best_reply(1,None)
+        self.assertEqual(404, ctx.exception.status_code)
+
+    def test_getBestReply_raises404_whenTopicIsMissing(self, mock_service):
+        mock_service.get_topic.return_value = None
+
+        with self.assertRaises(HTTPException) as ctx:
+            replies_routers.get_best_reply(1, None)
+
+        self.assertEqual(404, ctx.exception.status_code)
+        
+    def test_getBestReply_raises403_whenPrivateAndNotInvited(self, mock_service):
+        set_topic(mock_service, is_private=True, member_ids=[2])
+
+        with self.assertRaises(HTTPException) as ctx:
+            replies_routers.get_best_reply(1, make_user(user_id=6))
+
+        self.assertEqual(403, ctx.exception.status_code)
+        
+    def test_setBestReply_setsBestReply_whenUserIsAuthor(self, mock_service):
+        set_topic(mock_service)
+        mock_service.belongs_to_topic.return_value = True
+        mock_service.get_best_reply.return_value = make_reply()
+        body = BestReplyCreate(reply_id=1)
+
+        result = replies_routers.set_best_reply(1, body, make_user(user_id=9))
+
+        mock_service.set_best_reply.assert_called_once_with(1, 1)
+        self.assertEqual(make_reply(), result)
+        
+    def test_setBestReply_raises403_whenUserIsNotAuthor(self, mock_service):
+        set_topic(mock_service)
+        body = BestReplyCreate(reply_id=1)
+
+        with self.assertRaises(HTTPException) as ctx:
+            replies_routers.set_best_reply(1, body, make_user(user_id=4))
+
+        self.assertEqual(403, ctx.exception.status_code)
+        mock_service.set_best_reply.assert_not_called()
+        
+    def test_setBestReply_raises403_whenAuthorIsBlocked(self, mock_service):
+        set_topic(mock_service)
+        body = BestReplyCreate(reply_id=1)
+        author = make_user(user_id=9, is_blocked=True)
+
+        with self.assertRaises(HTTPException) as ctx:
+            replies_routers.set_best_reply(1, body, author)
+
+        self.assertEqual(403, ctx.exception.status_code)
+        
+    def test_setBestReply_raises400_whenReplyIsNotInTopic(self, mock_service):
+        set_topic(mock_service)
+        mock_service.belongs_to_topic.return_value = False
+        body = BestReplyCreate(reply_id=7)
+
+        with self.assertRaises(HTTPException) as ctx:
+            replies_routers.set_best_reply(1, body, make_user(user_id=9))
+
+        self.assertEqual(400, ctx.exception.status_code)
+        mock_service.set_best_reply.assert_not_called()
+        
+    def test_setBestReply_raises404_whenTopicIsMissing(self, mock_service):
+        mock_service.get_topic.return_value = None
+        body = BestReplyCreate(reply_id=1)
+
+        with self.assertRaises(HTTPException) as ctx:
+            replies_routers.set_best_reply(1, body, make_user(user_id=9))
+
+        self.assertEqual(404, ctx.exception.status_code)
+        
+    def test_deleteBestReply_removesBestReply_whenUserIsAuthor(self, mock_service):
+        set_topic(mock_service)
+        mock_service.get_best_reply.return_value = make_reply()
+
+        replies_routers.delete_best_reply(1, make_user(user_id=9))
+
+        mock_service.remove_best_reply.assert_called_once_with(1)
+        
+    def test_deleteBestReply_raises403_whenUserIsNotAuthor(self, mock_service):
+        set_topic(mock_service)
+
+        with self.assertRaises(HTTPException) as ctx:
+            replies_routers.delete_best_reply(1, make_user(user_id=4))
+
+        self.assertEqual(403, ctx.exception.status_code)
+        mock_service.remove_best_reply.assert_not_called()
+        
+    def test_deleteBestReply_raises404_whenNoBestReply(self, mock_service):
+        set_topic(mock_service)
+        mock_service.get_best_reply.return_value = None
+
+        with self.assertRaises(HTTPException) as ctx:
+            replies_routers.delete_best_reply(1, make_user(user_id=9))
+
+        self.assertEqual(404, ctx.exception.status_code)
+        
+    def test_deleteBestReply_raises404_whenTopicIsMissing(self, mock_service):
+        mock_service.get_topic.return_value = None
+
+        with self.assertRaises(HTTPException) as ctx:
+            replies_routers.delete_best_reply(1, make_user(user_id=9))
+
+        self.assertEqual(404, ctx.exception.status_code)
 
 
 @patch('routers.api.replies_routers.replies_service')
@@ -263,3 +386,4 @@ class StatsRouters_Should(unittest.TestCase):
         mock_service.get_top_users.return_value = [{'user_id': 5}]
 
         self.assertEqual([{'user_id': 5}], stats_routers.top_users())
+        

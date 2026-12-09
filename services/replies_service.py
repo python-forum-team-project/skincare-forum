@@ -110,3 +110,41 @@ def get_topic_member_ids(topic_id):
     return [row[0] for row in data]
     
     
+def get_public_by_author(author_id):
+    sql = f'''
+    SELECT {_DATA_REPLY}
+    FROM replies
+    WHERE author_id = ?
+    AND topic_id IN (SELECT topic_id FROM topics WHERE is_private = FALSE)
+    ORDER BY created_at DESC
+    '''
+    data = read_query(sql, (author_id,))
+    return [Reply.from_query_result(*row) for row in data]
+
+
+def set_best_reply(topic_id, reply_id):
+    sql = '''
+    INSERT INTO best_replies (topic_id, reply_id)
+    VALUES (?,?)
+    ON DUPLICATE KEY UPDATE reply_id = ?
+    '''
+    update_query(sql, (topic_id, reply_id, reply_id))
+    
+def get_best_reply(topic_id):
+    sql = f'''
+    SELECT {_DATA_REPLY}
+    FROM replies
+    WHERE reply_id = (SELECT reply_id FROM best_replies WHERE topic_id = ?)
+    '''
+    data = read_query(sql, (topic_id,))
+    return next((Reply.from_query_result(*row) for row in data), None)
+
+def remove_best_reply(topic_id):
+    sql = '''
+    DELETE FROM best_replies
+    WHERE topic_id = ?
+    '''
+    update_query(sql, (topic_id,))
+    
+    
+    

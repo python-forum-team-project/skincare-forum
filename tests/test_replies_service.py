@@ -143,6 +143,48 @@ class RepliesServiceShould(unittest.TestCase):
         mock_read.return_value = []
 
         self.assertEqual([], replies_service.get_topic_member_ids(1))
+        
+        
+    @patch('services.replies_service.read_query')
+    def test_getPublicByAuthor_returnsRepliesOfAuthor(self, mock_read):
+        mock_read.return_value = [(1, 2, 4, 'A valid reply', None)]
+
+        result = replies_service.get_public_by_author(4)
+
+        self.assertEqual(1, len(result))
+        self.assertEqual(4, result[0].author_id)
+        self.assertEqual(2, result[0].topic_id)
+
+    @patch('services.replies_service.read_query')
+    def test_getPublicByAuthor_returnsEmptyList_whenNoReplies(self, mock_read):
+        mock_read.return_value = []
+
+        self.assertEqual([], replies_service.get_public_by_author(4))
+        
+    @patch('services.replies_service.update_query')
+    def test_setBestReply_savesBestReply(self, mock_update):
+        replies_service.set_best_reply(1, 5)
+        mock_update.assert_called_once()
+        params = mock_update.call_args[0][1]
+        self.assertEqual((1,5,5), params)
+        
+    @patch('services.replies_service.read_query')
+    def test_getBestReply_returnsReply(self, mock_read):
+        mock_read.return_value = [(5,1,4, 'A valid reply', None)]
+        result = replies_service.get_best_reply(1)
+        self.assertEqual(5, result.reply_id)
+        
+    @patch('services.replies_service.read_query')
+    def test_getBestReply_returnsNone_whenNoBestReply(self, mock_read):
+        mock_read.return_value = []
+        self.assertIsNone(replies_service.get_best_reply(1))
+        
+    @patch('services.replies_service.update_query')
+    def test_removeBestReply_deletesBestReply(self, mock_update):
+        replies_service.remove_best_reply(1)
+        mock_update.assert_called_once()
+        params = mock_update.call_args[0][1]
+        self.assertEqual((1,),params)
 
 
 if __name__ == '__main__':
