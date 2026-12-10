@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ language }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -7,57 +7,57 @@
     <link href="{{ url_for('static', path='/css/styles.css') }}"
           type="text/css" rel="stylesheet">
 
-    {% from 'macros.html' import load_header, load_footer, load_favicon %}
+    {% from 'macros.html' import load_header, load_footer, load_favicon with context %}
     {{ load_favicon() }}
 
     <title>SkinCare® Forum</title>
 </head>
 
 <body>
-    {{ load_header(current_user, csrf_token) }}
+    {{ load_header(current_user, csrf_token, '/') }}
     {% if current_user %}
         {% if current_user.is_owner() %}
-            <p class="page-description home-role">You are an Owner.</p>
+            <p class="page-description home-role">{{ t.home.owner }}</p>
         {% elif current_user.is_admin() %}
-            <p class="page-description home-role">You are an Administrator.</p>
+            <p class="page-description home-role">{{ t.home.admin }}</p>
         {% elif current_user.role_name == 'moderator' %}
-            <p class="page-description home-role">You are a Moderator.</p>
+            <p class="page-description home-role">{{ t.home.moderator }}</p>
         {% endif %}
     {% endif %}
 
     <main class="home-page">
-        <h1>Welcome to SkinCare® Forum!</h1>
-        <p class="page-description">Share your skincare experience with our community.<br>Talk about daily routines, favourite products and caring for your skin.</p>
+        <h1>{{ t.home.welcome }}</h1>
+        <p class="page-description">{{ t.home.share }}<br>{{ t.home.discuss }}</p>
 
         <img class="forum-image" src="{{ url_for('static', path='/images/home-hero.webp') }}"
-             width="2172" height="724" alt="Skincare products and a tablet">
+             width="2172" height="724" alt="{{ t.home.hero_alt }}">
 
-        <h2>Our community</h2>
+        <h2>{{ t.home.community }}</h2>
 
         <div class="grid-container-index">
 
             <div class="grid-item-index">
-                <h2>Registered Users</h2>
+                <h2>{{ t.home.registered }}</h2>
                 <p class="stat-number">{{ stats.users }}</p>
             </div>
 
             <div class="grid-item-index">
-                <h2>Active Users</h2>
+                <h2>{{ t.home.active }}</h2>
                 <p class="stat-number">{{ stats.active_users }}</p>
             </div>
 
             <div class="grid-item-index">
-                <h2>Online Users</h2>
+                <h2>{{ t.home.online }}</h2>
                 <p class="stat-number" id="online-users">{{ stats.online_users }}</p>
             </div>
 
             <div class="grid-item-index">
-                <h2>Topics</h2>
+                <h2>{{ t.navigation.topics }}</h2>
                 <p class="stat-number">{{ stats.topics }}</p>
             </div>
 
             <div class="grid-item-index">
-                <h2>Replies</h2>
+                <h2>{{ t.replies.title }}</h2>
                 <p class="stat-number">{{ stats.replies }}</p>
             </div>
 
@@ -66,7 +66,7 @@
         <div class="home-topics-container">
 
             <section class="recent-topics">
-                <h2>Latest Topics</h2>
+                <h2>{{ t.home.latest }}</h2>
 
                 {% for topic in recent_topics %}
                     <div class="topic-item">
@@ -76,16 +76,16 @@
                             </a>
                         </h3>
 
-                        <p>Author: {{ topic.author }}</p>
-                        <p>Created: {{ topic.created_at }}</p>
+                        <p>{{ t.home.author }} {{ topic.author }}</p>
+                        <p>{{ t.home.created }} {{ topic.created_at }}</p>
                     </div>
                 {% else %}
-                    <p>No topics found.</p>
+                    <p>{{ t.topics.none }}</p>
                 {% endfor %}
             </section>
 
             <section class="popular-topics">
-                <h2>Most Discussed Topics</h2>
+                <h2>{{ t.home.popular }}</h2>
 
                 {% for topic in popular_topics %}
                     <div class="topic-item">
@@ -95,11 +95,11 @@
                             </a>
                         </h3>
 
-                        <p>Author: {{ topic.author }}</p>
-                        <p>Replies: {{ topic.replies_count }}</p>
+                        <p>{{ t.home.author }} {{ topic.author }}</p>
+                        <p>{{ t.replies.title }}: {{ topic.replies_count }}</p>
                     </div>
                 {% else %}
-                    <p>No topics found.</p>
+                    <p>{{ t.topics.none }}</p>
                 {% endfor %}
             </section>
 

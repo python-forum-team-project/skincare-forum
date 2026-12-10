@@ -15,11 +15,12 @@ from services.topics_service import get_user_topics
 from services.replies_service import get_admin_replies_by_author
 from os import environ
 from common.errors import PASSWORD_RESET_HEADERS
+from common.translations import translation_context, SUPPORTED_LANGUAGES
 
 COOKIE_SECURE = environ.get('COOKIE_SECURE', 'False').lower() == 'true'
 
 web_user_router = APIRouter(tags=['Web Users'])
-templates = Jinja2Templates(directory='templates', context_processors=[csrf_context])
+templates = Jinja2Templates(directory='templates', context_processors=[csrf_context, translation_context])
 
 
 @web_user_router.get('/register', response_class=HTMLResponse)
@@ -760,3 +761,23 @@ def reset_user_password(request: Request, token: str = Form(...), new_password: 
     request.session['password_success_message'] = 'Your password has been successfully reset. You can now log in with your new password.'
 
     return RedirectResponse(url='/login', status_code=303, headers=PASSWORD_RESET_HEADERS)
+
+
+@web_user_router.post('/language', include_in_schema=False)
+def change_language(request: Request, language: str = Form(...), return_to: str = Form('/'), csrf_token: str = Form(...)):
+    verify_csrf(request, csrf_token)
+
+    if language not in SUPPORTED_LANGUAGES:
+        raise HTTPException(status_code=400, detail='Unsupported language')
+
+    if not return_to.startswith('/') or return_to.startswith('//') or '\\' in return_to:
+        return_to = '/'
+
+    if not return_to.isprintable():
+        return_to = '/'
+
+    response = RedirectResponse(url=return_to, status_code=303)
+
+    response.set_cookie(key='language', value=language, max_age=365 * 24 * 60 * 60, httponly=True, secure=COOKIE_SECURE, samesite='lax', path='/')
+
+    return response

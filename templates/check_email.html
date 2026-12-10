@@ -1,37 +1,37 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ language }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link href="{{ url_for('static', path='/css/styles.css') }}" type="text/css" rel="stylesheet">
-    {% from 'macros.html' import load_header, load_footer, load_favicon %}
+    {% from 'macros.html' import load_header, load_footer, load_favicon with context %}
     {{ load_favicon() }}
-    <title>SkinCare® Forum - Check your email</title>
+    <title>SkinCare® Forum - {{ t.verification.title }}</title>
 </head>
 <body>
-    {{ load_header(current_user, csrf_token) }}
+    {{ load_header(current_user, csrf_token, '/check-email') }}
 
     <main>
-        <h1>Check your email</h1>
+        <h1>{{ t.verification.title }}</h1>
         <div class="grid-form-container check-email">
-            <p class="page-description">We've sent a verification link to:</p>
+            <p class="page-description">{{ t.verification.sent_to }}</p>
             <p class="page-description"><strong>{{ email }}</strong></p>
-            <p class="page-description">Click the link in your email to complete your registration.</p>
-            <p class="page-description">The verification link is valid for {{ expiry_minutes }} minutes.</p>
-            <p class="page-description"><a class="button-link" href="/login">Back to Login</a></p>
+            <p class="page-description">{{ t.verification.complete }}</p>
+            <p class="page-description">{{ (t.verification.expiry_one if expiry_minutes == 1 else t.verification.expiry_many).format(minutes=expiry_minutes) }}</p>
+            <p class="page-description"><a class="button-link" href="/login">{{ t.common.back_login }}</a></p>
 
-            <p class="page-description">Didn't receive the email?</p>
+            <p class="page-description">{{ t.verification.missing }}</p>
             <form action="/check-email/resend" method="post">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                <button type="submit">Resend verification email</button>
+                <button type="submit">{{ t.verification.resend }}</button>
             </form>
             {% if message %}
-                <p class="{{ message.style }}">{{ message.text }}</p>
+                <p class="{{ message.style }}">{{ t.messages.get(message.text, message.text) }}</p>
             {% endif %}
-            <p class="page-description">Please check your spam folder as well.</p>
+            <p class="page-description">{{ t.verification.spam }}</p>
 
-            <p class="page-description"><strong>Wrong email address?</strong>
-                You can register again once this pending registration expires.</p>
+            <p class="page-description"><strong>{{ t.verification.wrong_address }}</strong>
+                {{ t.verification.retry_registration }}</p>
         </div>
     </main>
 

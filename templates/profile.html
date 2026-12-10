@@ -1,92 +1,92 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ language }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link href="../static/css/styles.css" type="text/css" rel="stylesheet">
-    {% from 'macros.html' import load_header, load_footer, user_form, load_favicon %}
+    {% from 'macros.html' import load_header, load_footer, user_form, load_favicon with context %}
     {{ load_favicon() }}
-    <title>SkinCare® Forum - Profile</title>
+    <title>SkinCare® Forum - {{ t.navigation.profile }}</title>
 </head>
 <body>
-    {{ load_header(current_user, csrf_token) }}
+    {{ load_header(current_user, csrf_token, '/profile') }}
 
     <main class="profile-page">
         {% set avatar_error = request.session.pop('error_message', None) %}
         {% set password_error = request.session.pop('password_error_message', None) %}
         {% set avatar_message = message in ('Avatar updated successfully', 'Avatar deleted successfully') %}
         {% if message and not avatar_message %}
-            <p class="success">{{ message }}</p>
+            <p class="success">{{ t.messages.get(message, message) }}</p>
         {% endif %}
 
         <div class="profile-details">
             {% if profile.avatar_url %}
-                <img class="profile-avatar" src="{{ profile.avatar_url }}" alt="Profile photo">
+                <img class="profile-avatar" src="{{ profile.avatar_url }}" alt="{{ t.profile.photo_alt }}">
             {% elif profile %}
-                <img class="profile-avatar profile-avatar-fallback" src="/static/images/default-avatar.png" alt="Default profile picture">
+                <img class="profile-avatar profile-avatar-fallback" src="/static/images/default-avatar.png" alt="{{ t.profile.default_photo }}">
             {% endif %}
 
             <div>
                 <h1>
                     {{ profile.first_name }} {{ profile.last_name }}
                     {% if profile.role_name == 'owner' %}
-                        <span class="badge profile-role profile-role-owner">Owner</span>
+                        <span class="badge profile-role profile-role-owner">{{ t.roles.owner }}</span>
                     {% elif profile.role_name == 'admin' %}
-                        <span class="badge profile-role">Admin</span>
+                        <span class="badge profile-role">{{ t.roles.admin }}</span>
                     {% elif profile.role_name == 'moderator' %}
-                        <span class="badge profile-role profile-role-moderator">Moderator</span>
+                        <span class="badge profile-role profile-role-moderator">{{ t.roles.moderator }}</span>
                     {% endif %}
                 </h1>
                 <p>{{ profile.username }}</p>
-                <p><strong>Email:</strong> {{ profile.email }}
+                <p><strong>{{ t.common.email }}:</strong> {{ profile.email }}
                     {% if profile.is_email_verified %}
-                        <small class="status-active">Verified</small>
+                        <small class="status-active">{{ t.common.verified }}</small>
                     {% else %}
-                        <small class="status-unverified">Unverified</small>
+                        <small class="status-unverified">{{ t.common.unverified }}</small>
                     {% endif %}
                 </p>
                 <div class="profile-actions">
-                    <a class="button-link" href="/profile/edit">Edit Profile</a>
-                    <a class="button-link profile-secondary" id="change-photo" href="#profile-photo">Change Photo</a>
+                    <a class="button-link" href="/profile/edit">{{ t.profile.edit }}</a>
+                    <a class="button-link profile-secondary" id="change-photo" href="#profile-photo">{{ t.profile.change_photo }}</a>
                 </div>
             </div>
         </div>
 
         <details class="profile-setting profile-topics">
-            <summary>My Topics ({{ my_topics | length }})</summary>
+            <summary>{{ t.profile.my_topics }} ({{ my_topics | length }})</summary>
             {% if my_topics %}
                 <ul>
                     {% for topic in my_topics %}
                         <li>
                             <a href="/forum/topics/{{ topic.id }}">{{ topic.title }}</a>
                             <p class="post-info">
-                                {{ topic.created_at.strftime('%d %b %Y, %H:%M') }}
-                                · {{ topic.reply_count }} {{ 'reply' if topic.reply_count == 1 else 'replies' }}
-                                {% if topic.is_private %}<span class="badge">Private</span>{% endif %}
-                                {% if topic.is_locked %}<span class="badge badge-locked">Locked</span>{% endif %}
+                                {{ topic.created_at.strftime(t.common.date_time_format) }}
+                                · {{ topic.reply_count }} {{ t.replies.count_one if topic.reply_count == 1 else t.replies.count_many }}
+                                {% if topic.is_private %}<span class="badge">{{ t.topics.private }}</span>{% endif %}
+                                {% if topic.is_locked %}<span class="badge badge-locked">{{ t.topics.locked }}</span>{% endif %}
                             </p>
                         </li>
                     {% endfor %}
                 </ul>
             {% else %}
-                <p>You haven't created any topics yet.</p>
+                <p>{{ t.profile.no_topics }}</p>
             {% endif %}
             {% if can_create_topic %}
-                <a href="/forum/topics/create">Create Topic</a>
+                <a href="/forum/topics/create">{{ t.topics.create }}</a>
             {% endif %}
         </details>
 
         <section class="profile-settings">
-            <h2>Account Settings</h2>
+            <h2>{{ t.profile.settings }}</h2>
 
             <details class="profile-setting" id="profile-photo" {% if avatar_error or avatar_message %}open{% endif %}>
-                <summary>Profile Photo</summary>
-                <p class="page-description">JPEG or PNG, up to 5 MiB.</p>
+                <summary>{{ t.profile.photo }}</summary>
+                <p class="page-description">{{ t.profile.photo_format }}</p>
 
                 {% if avatar_error %}
-                    <p class="error">{{ avatar_error }}</p>
+                    <p class="error">{{ t.messages.get(avatar_error, avatar_error) }}</p>
                 {% elif avatar_message %}
-                    <p class="success">{{ message }}</p>
+                    <p class="success">{{ t.messages.get(message, message) }}</p>
                 {% endif %}
 
                 <div class="profile-photo-actions">
@@ -97,27 +97,27 @@
                             <fieldset class="photo-picker">
                                 <input type="file" id="avatar" name="file" accept="image/jpeg,image/png" required
                                        aria-describedby="avatar-filename">
-                                <label for="avatar" class="button-link profile-secondary">Choose Photo</label>
-                                <small id="avatar-filename" class="photo-picker-name" aria-live="polite">No file selected</small>
+                                <label for="avatar" class="button-link profile-secondary">{{ t.profile.choose_photo }}</label>
+                                <small id="avatar-filename" class="photo-picker-name" aria-live="polite">{{ t.profile.no_file }}</small>
                             </fieldset>
-                            <button type="submit">Upload Photo</button>
+                            <button type="submit">{{ t.profile.upload_photo }}</button>
                         </div>
                     </form>
 
                     {% if profile.avatar_url %}
                         <form action="/profile/avatar/delete" method="post">
                             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                            <button type="submit" class="button-link profile-secondary">Remove Photo</button>
+                            <button type="submit" class="button-link profile-secondary">{{ t.profile.remove_photo }}</button>
                         </form>
                     {% endif %}
                 </div>
             </details>
 
             <details class="profile-setting" id="profile-password" {% if password_error %}open{% endif %}>
-                <summary>Change Password</summary>
+                <summary>{{ t.profile.change_password }}</summary>
 
                 {% if password_error %}
-                    <p class="error">{{ password_error }}</p>
+                    <p class="error">{{ t.messages.get(password_error, password_error) }}</p>
                 {% endif %}
 
                 <form action="/profile/password" method="post">
@@ -125,33 +125,33 @@
 
                     <div class="grid-container-lr profile-password-fields">
                         <fieldset>
-                            <label for="current_password">Current Password</label>
+                            <label for="current_password">{{ t.profile.current_password }}</label>
                             <input type="password" id="current_password" name="current_password"
                                    autocomplete="current-password" required>
                         </fieldset>
                         <fieldset>
-                            <label for="new_password">New Password</label>
+                            <label for="new_password">{{ t.profile.new_password }}</label>
                             <input type="password" id="new_password" name="new_password"
                                    autocomplete="new-password" minlength="8" maxlength="128" required>
                         </fieldset>
                         <fieldset>
-                            <label for="confirm_password">Confirm New Password</label>
+                            <label for="confirm_password">{{ t.profile.confirm_new_password }}</label>
                             <input type="password" id="confirm_password" name="confirm_password"
                                    autocomplete="new-password" required>
                         </fieldset>
                     </div>
-                    <button type="submit" class="button-link">Change Password</button>
+                    <button type="submit" class="button-link">{{ t.profile.change_password }}</button>
                 </form>
             </details>
         </section>
 
         <section class="delete-profile">
-            <h2>Danger Zone</h2>
+            <h2>{{ t.profile.danger }}</h2>
             <details class="profile-setting" id="delete-account" {% if error %}open{% endif %}>
-                <summary>Delete Account</summary>
-                <p>Are you sure you want to delete your account?</p>
-                <p>Please confirm your username and password.</p>
-                {{ user_form('/profile/delete', 'Delete Account', error, csrf_token) }}
+                <summary>{{ t.profile.delete_account }}</summary>
+                <p>{{ t.profile.delete_question }}</p>
+                <p>{{ t.profile.confirm_credentials }}</p>
+                {{ user_form('/profile/delete', t.profile.delete_account, error, csrf_token) }}
             </details>
         </section>
     </main>

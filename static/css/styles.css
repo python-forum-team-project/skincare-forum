@@ -70,6 +70,42 @@ header {
     border-color: #d7cadd;
 }
 
+.language-selector {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px;
+    margin-top: 8px;
+}
+
+.language-selector button {
+    padding: 4px 9px;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    background: transparent;
+    color: #59436b;
+    font: inherit;
+    font-size: 14px;
+    cursor: pointer;
+}
+
+.language-selector button:hover,
+.language-selector button[aria-pressed="true"] {
+    background: #ffffff;
+    border-color: #d7cadd;
+}
+
+.language-selector button[aria-pressed="true"] {
+    font-weight: bold;
+}
+
+.language-note {
+    flex-basis: 100%;
+    margin: 4px 0 0;
+    color: #62566a;
+    font-size: 13px;
+}
+
 main {
     width: 100%;
     max-width: 1000px;
@@ -932,11 +968,6 @@ main.admin-panel {
     font-size: 19px;
     text-align: left;
     color: #59436b;
-}
-
-.topic-summary-caption {
-    margin: 4px 0 0;
-    font-size: 13px;
 }
 
 .topic-summary-description {

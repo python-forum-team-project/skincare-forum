@@ -1,92 +1,92 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ language }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link href="{{ url_for('static', path='/css/styles.css') }}"
           type="text/css" rel="stylesheet">
-    {% from 'macros.html' import load_header, load_footer, load_favicon %}
+    {% from 'macros.html' import load_header, load_footer, load_favicon with context %}
     {{ load_favicon() }}
-    <title>SkinCare Forum - Topics</title>
+    <title>SkinCare Forum - {{ t.navigation.topics }}</title>
 </head>
 <body>
-    {{ load_header(current_user, csrf_token) }}
+    {{ load_header(current_user, csrf_token, '/forum/topics?' ~ ({'search': search, 'sort': sort, 'page': page} | urlencode)) }}
 
     <main>
-        <h1>Topics</h1>
-        <p class="page-description">Questions, routines and shared skincare experiences.</p>
+        <h1>{{ t.navigation.topics }}</h1>
+        <p class="page-description">{{ t.topics.intro }}</p>
 
         {% if message %}
-            <p class="success">{{ message }}</p>
+            <p class="success">{{ t.messages.get(message, message) }}</p>
         {% endif %}
         {% if error %}
-            <p class="error">{{ error }}</p>
+            <p class="error">{{ t.messages.get(error, error) }}</p>
         {% endif %}
 
         {% if current_user %}
             {% if not current_user.is_blocked %}
             <p class="page-description">
-                <a class="button-link" href="/forum/topics/create">Create Topic</a>
+                <a class="button-link" href="/forum/topics/create">{{ t.topics.create }}</a>
             </p>
             {% endif %}
         {% else %}
-            <p class="page-description"><a href="/login">Log in</a> to create a topic.</p>
+            <p class="page-description"><a href="/login">{{ t.common.log_in }}</a>{{ t.topics.login_to_create }}</p>
         {% endif %}
 
         <form action="/forum/topics" method="get" class="topic-filters">
             <fieldset>
-                <label for="search">Search</label>
+                <label for="search">{{ t.common.search_label }}</label>
                 <input id="search" name="search" type="search" value="{{ search }}"
-                       placeholder="Words in the title or content">
+                       placeholder="{{ t.topics.search_placeholder }}">
             </fieldset>
             <fieldset>
-                <label for="sort">Sort by</label>
+                <label for="sort">{{ t.topics.sort }}</label>
                 <select id="sort" name="sort">
-                    <option value="newest" {% if sort == 'newest' %}selected{% endif %}>Newest first</option>
-                    <option value="oldest" {% if sort == 'oldest' %}selected{% endif %}>Oldest first</option>
-                    <option value="replies" {% if sort == 'replies' %}selected{% endif %}>Most replies</option>
+                    <option value="newest" {% if sort == 'newest' %}selected{% endif %}>{{ t.topics.newest }}</option>
+                    <option value="oldest" {% if sort == 'oldest' %}selected{% endif %}>{{ t.topics.oldest }}</option>
+                    <option value="replies" {% if sort == 'replies' %}selected{% endif %}>{{ t.topics.most_replies }}</option>
                 </select>
             </fieldset>
-            <button class="button-link" type="submit">Apply</button>
+            <button class="button-link" type="submit">{{ t.topics.apply }}</button>
             {% if search %}
-                <a href="/forum/topics?sort={{ sort }}">Clear search</a>
+                <a href="/forum/topics?sort={{ sort }}">{{ t.topics.clear_search }}</a>
             {% endif %}
         </form>
 
-        <section class="topics-list" aria-label="Forum topics">
+        <section class="topics-list" aria-label="{{ t.topics.forum_topics }}">
             {% for topic in topics %}
             <article class="topic-card">
                 <h2><a href="/forum/topics/{{ topic.id }}">{{ topic.title }}</a></h2>
                 <p class="post-info">
-                    By {{ topic.author }} · {{ topic.created_at.strftime('%d %b %Y, %H:%M') }}
-                    · {{ topic.reply_count }} {{ 'reply' if topic.reply_count == 1 else 'replies' }}
+                    {{ t.topics.by }} {{ topic.author }} · {{ topic.created_at.strftime(t.common.date_time_format) }}
+                    · {{ topic.reply_count }} {{ t.replies.count_one if topic.reply_count == 1 else t.replies.count_many }}
                 </p>
                 {% if topic.is_locked or topic.is_private %}
                 <p class="topic-badges">
-                    {% if topic.is_private %}<span class="badge">Private</span>{% endif %}
-                    {% if topic.is_locked %}<span class="badge badge-locked">Locked</span>{% endif %}
+                    {% if topic.is_private %}<span class="badge">{{ t.topics.private }}</span>{% endif %}
+                    {% if topic.is_locked %}<span class="badge badge-locked">{{ t.topics.locked }}</span>{% endif %}
                 </p>
                 {% endif %}
             </article>
             {% else %}
                 {% if search %}
-                    <p class="page-description">No topics match "{{ search }}".</p>
+                    <p class="page-description">{{ t.topics.no_match.format(search=search) }}</p>
                 {% else %}
-                    <p class="page-description">No topics found.</p>
+                    <p class="page-description">{{ t.topics.none }}</p>
                 {% endif %}
             {% endfor %}
         </section>
 
         {% if page > 1 or has_next_page %}
-        <nav class="pagination" aria-label="Topic pages">
+        <nav class="pagination" aria-label="{{ t.topics.pages }}">
             {% if page > 1 %}
                 <a class="button-link"
-                   href="/forum/topics?{{ {'search': search, 'sort': sort, 'page': page - 1} | urlencode }}">Previous</a>
+                   href="/forum/topics?{{ {'search': search, 'sort': sort, 'page': page - 1} | urlencode }}">{{ t.common.previous }}</a>
             {% endif %}
-            <span>Page {{ page }}</span>
+            <span>{{ t.topics.page.format(page=page) }}</span>
             {% if has_next_page %}
                 <a class="button-link"
-                   href="/forum/topics?{{ {'search': search, 'sort': sort, 'page': page + 1} | urlencode }}">Next</a>
+                   href="/forum/topics?{{ {'search': search, 'sort': sort, 'page': page + 1} | urlencode }}">{{ t.common.next }}</a>
             {% endif %}
         </nav>
         {% endif %}

@@ -5,10 +5,11 @@ from services.stats_service import get_home_stats, get_recent_topics, get_topics
 from common.auth import get_web_current_user
 from common.csrf import csrf_context
 from services.sessions_service import get_online_users_count
+from common.translations import translation_context
 
 
 web_home_router = APIRouter()
-templates = Jinja2Templates(directory='templates', context_processors=[csrf_context])
+templates = Jinja2Templates(directory='templates', context_processors=[csrf_context, translation_context])
 
 
 @web_home_router.get('/', response_class=HTMLResponse)

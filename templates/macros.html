@@ -2,37 +2,47 @@
     <link rel="icon" type="image/png" href="/static/images/favicon.png">
     {% endmacro %}
 
-    {% macro load_header(user=None, csrf_token=None) %}
+    {% macro load_header(user=None, csrf_token=None, return_to='/', language_note=None) %}
     <header>
         <a href="/" class="site-brand">
             <img src="/static/images/skincare-forum-logo.png" width="900" height="300" alt="SkinCare Forum">
         </a>
-        <p class="header-description">Skincare routines, questions and shared experiences.</p>
+        <p class="header-description">{{ t.navigation.tagline }}</p>
 
         <div class="main-nav">
-            <a href="/" class="nav-item">Home</a>
+            <a href="/" class="nav-item">{{ t.navigation.home }}</a>
             {% if user %}
-                <a href="/profile" class="nav-item">Profile</a>
-                <a href="/forum/topics" class="nav-item">Topics</a>
+                <a href="/profile" class="nav-item">{{ t.navigation.profile }}</a>
+                <a href="/forum/topics" class="nav-item">{{ t.navigation.topics }}</a>
 
             {% if user.is_admin() %}
-                    <a href="/admin/users" class="nav-item">Admin Panel</a>
+                    <a href="/admin/users" class="nav-item">{{ t.navigation.admin }}</a>
             {% endif %}
 
                 <form action="/logout" method="post">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                <button class="nav-item" type="submit">Logout</button>
+                <button class="nav-item" type="submit">{{ t.navigation.logout }}</button>
                 </form>
             {% else %}
-                <a href="/login" class="nav-item">Login</a>
-                <a href="/register" class="nav-item">Register</a>
+                <a href="/login" class="nav-item">{{ t.navigation.login }}</a>
+                <a href="/register" class="nav-item">{{ t.navigation.register }}</a>
             {% endif %}
 
         </div>
+        <form class="language-selector" action="/language" method="post" aria-label="{{ t.common.language }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <input type="hidden" name="return_to" value="{{ return_to }}">
+            <button type="submit" name="language" value="en" lang="en" aria-pressed="{{ 'true' if language == 'en' else 'false' }}">English</button>
+            <button type="submit" name="language" value="bg" lang="bg" aria-pressed="{{ 'true' if language == 'bg' else 'false' }}">Български</button>
+            <button type="submit" name="language" value="de" lang="de" aria-pressed="{{ 'true' if language == 'de' else 'false' }}">Deutsch</button>
+            {% if language_note %}
+                <p class="language-note">{{ language_note }}</p>
+            {% endif %}
+        </form>
     </header>
             {% if user %}
             <p class="user-greeting">
-                Hello <a href="/profile">{{ user.username }}</a>
+                {{ t.navigation.hello }} <a href="/profile">{{ user.username }}</a>
             </p>
             {% endif %}
     {% endmacro %}
@@ -41,25 +51,25 @@
     {% macro load_footer() %}
     <footer>
         <p>SkinCare® Forum</p>
-        <p>A place to share and learn about skincare.</p>
+        <p>{{ t.footer.description }}</p>
     </footer>
     {% endmacro %}
 
 {% macro user_form(action, button_text, error=None, csrf_token=None) %}
     {% if error %}
-        <p class="error">{{ error }}</p>
+        <p class="error">{{ t.messages.get(error, error) }}</p>
     {% endif %}
 
     <form action="{{ action }}" method="post">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <div class="grid-container-lr">
             <fieldset>
-                <label for="username">Username</label>
-                <input id="username" name="username" type="text" placeholder="Username" required>
+                <label for="username">{{ t.common.username }}</label>
+                <input id="username" name="username" type="text" placeholder="{{ t.common.username }}" required>
             </fieldset>
             <fieldset>
-                <label for="password">Password</label>
-                <input id="password" name="password" type="password" placeholder="Password" required>
+                <label for="password">{{ t.common.password }}</label>
+                <input id="password" name="password" type="password" placeholder="{{ t.common.password }}" required>
             </fieldset>
             <fieldset>
                 <button type="submit">{{ button_text }}</button>

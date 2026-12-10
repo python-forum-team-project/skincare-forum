@@ -1,23 +1,23 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ language }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link href="{{ url_for('static', path='/css/styles.css') }}"
           type="text/css" rel="stylesheet">
-    {% from 'macros.html' import load_header, load_footer, load_favicon %}
+    {% from 'macros.html' import load_header, load_footer, load_favicon with context %}
     {{ load_favicon() }}
-    <title>SkinCare Forum - Add Reply</title>
+    <title>SkinCare Forum - {{ t.replies.add }}</title>
 </head>
 <body>
-    {{ load_header(current_user, csrf_token) }}
+    {{ load_header(current_user, csrf_token, '/forum/topics/' ~ topic.id) }}
 
     <main>
-        <h1>Add Reply</h1>
-        <p class="page-description">Reply to: {{ topic.title }}</p>
+        <h1>{{ t.replies.add }}</h1>
+        <p class="page-description">{{ t.replies.reply_to }} {{ topic.title }}</p>
 
         {% if error %}
-            <p class="error">{{ error }}</p>
+            <p class="error">{{ t.messages.get(error, error) }}</p>
         {% endif %}
 
         <div class="grid-form-container post-form">
@@ -25,17 +25,17 @@
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                 <div class="grid-container-lr">
                     <fieldset>
-                        <label for="content">Your Reply</label>
+                        <label for="content">{{ t.replies.yours }}</label>
                         <textarea id="content" name="content" rows="8" required>{{ content }}</textarea>
                     </fieldset>
                     <fieldset>
-                        <button type="submit">Add Reply</button>
+                        <button type="submit">{{ t.replies.add }}</button>
                     </fieldset>
                 </div>
             </form>
         </div>
 
-        <p class="page-description"><a href="/topics/{{ topic.id }}">Back to Topic</a></p>
+        <p class="page-description"><a href="/topics/{{ topic.id }}">{{ t.replies.back_to_topic }}</a></p>
     </main>
 
     {{ load_footer() }}

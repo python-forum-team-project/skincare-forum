@@ -1,24 +1,24 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ language }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link href="{{ url_for('static', path='/css/styles.css') }}"
           type="text/css" rel="stylesheet">
-    {% from 'macros.html' import load_header, load_footer, load_favicon %}
+    {% from 'macros.html' import load_header, load_footer, load_favicon with context %}
     {{ load_favicon() }}
-    {% from 'topic_macros.html' import topic_form %}
-    <title>SkinCare Forum - Create Topic</title>
+    {% from 'topic_macros.html' import topic_form with context %}
+    <title>SkinCare Forum - {{ t.topics.create }}</title>
 </head>
 <body>
-    {{ load_header(current_user, csrf_token) }}
+    {{ load_header(current_user, csrf_token, '/forum/topics/create') }}
 
     <main>
-        <p class="breadcrumb"><a href="/forum/topics">&larr; All topics</a></p>
-        <h1>Create Topic</h1>
-        <p class="page-description">Start a discussion with the skincare community.</p>
+        <p class="breadcrumb"><a href="/forum/topics">&larr; {{ t.topics.all }}</a></p>
+        <h1>{{ t.topics.create }}</h1>
+        <p class="page-description">{{ t.topics.create_intro }}</p>
 
-        {{ topic_form('/forum/topics/create', 'Create Topic', title, content, error, csrf_token,
+        {{ topic_form('/forum/topics/create', t.topics.create, title, content, error, csrf_token,
                       show_visibility=True, is_private=is_private) }}
     </main>
 

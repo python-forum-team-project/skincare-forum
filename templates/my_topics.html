@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ language }}">
 <head>
-    {% from 'macros.html' import load_favicon %}
+    {% from 'macros.html' import load_favicon with context %}
     {{ load_favicon() }}
     <meta charset="UTF-8">
-    <title>Title</title>
+    <title>SkinCare Forum - {{ t.profile.my_topics }}</title>
 </head>
 <body>
 

@@ -7,13 +7,14 @@ from common.auth import get_web_current_user
 from common.csrf import csrf_context, verify_csrf
 from data.models.topics import TopicCreate, TopicUpdate
 from services.ai_service import summarize_topic
+from common.translations import translation_context
 from services.topics_service import (get_all_topics, get_topic_by_id, get_topic_permissions,
                                      create_topic, update_topic, delete_topic, set_topic_lock,
                                      set_topic_privacy, SORT_OPTIONS)
 
 
 web_topic_router = APIRouter(prefix='/forum', tags=['Web Topics'])
-templates = Jinja2Templates(directory='templates', context_processors=[csrf_context])
+templates = Jinja2Templates(directory='templates', context_processors=[csrf_context, translation_context])
 
 TOPICS_PER_PAGE = 10
 
