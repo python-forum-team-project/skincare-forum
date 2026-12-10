@@ -69,6 +69,47 @@
     </footer>
     {% endmacro %}
 
+{% macro public_user_url(username) -%}
+    /forum/users/activity?{{ {'username': username} | urlencode }}
+{%- endmacro %}
+
+{% macro activity_topics(topics, empty_text) %}
+    {% if topics %}
+        <ul>
+            {% for topic in topics %}
+                <li>
+                    <a href="/forum/topics/{{ topic.id }}">{{ topic.title }}</a>
+                    <p class="post-info">
+                        {{ topic.created_at.strftime(t.common.date_time_format) }}
+                        · {{ topic.reply_count }} {{ t.replies.count_one if topic.reply_count == 1 else t.replies.count_many }}
+                        {% if topic.is_private %}<span class="badge">{{ t.topics.private }}</span>{% endif %}
+                        {% if topic.is_locked %}<span class="badge badge-locked">{{ t.topics.locked }}</span>{% endif %}
+                    </p>
+                </li>
+            {% endfor %}
+        </ul>
+    {% else %}
+        <p>{{ empty_text }}</p>
+    {% endif %}
+{% endmacro %}
+
+{% macro activity_replies(replies, empty_text) %}
+    {% if replies %}
+        <ul>
+            {% for reply, topic_title in replies %}
+                <li>
+                    <strong>{{ topic_title }}</strong>
+                    <p class="post-info">{{ reply.created_at.strftime(t.common.date_time_format) }}</p>
+                    <p class="post-content">{{ reply.content }}</p>
+                    <a href="/forum/topics/{{ reply.topic_id }}#reply-{{ reply.reply_id }}">{{ t.profile.view_topic }}</a>
+                </li>
+            {% endfor %}
+        </ul>
+    {% else %}
+        <p>{{ empty_text }}</p>
+    {% endif %}
+{% endmacro %}
+
 {% macro user_form(action, button_text, error=None, csrf_token=None) %}
     {% if error %}
         <p class="error">{{ t.messages.get(error, error) }}</p>

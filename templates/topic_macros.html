@@ -62,10 +62,13 @@
     avatar_url - the uploaded profile picture, or None to show the default one
 #}
 {% macro author_card(username, role, avatar_url) %}
+    {% from 'macros.html' import public_user_url %}
     <div class="post-author">
-        <img class="post-avatar" src="{{ avatar_url or '/static/images/default-avatar.png' }}"
-             alt="" width="56" height="56">
-        <span class="post-author-name">{{ username }}</span>
+        <a class="post-author-link" href="{{ public_user_url(username) }}">
+            <img class="post-avatar" src="{{ avatar_url or '/static/images/default-avatar.png' }}"
+                 alt="" width="56" height="56">
+            <span class="post-author-name">{{ username }}</span>
+        </a>
         <span class="role-badge role-{{ role if role in ('owner', 'admin', 'moderator') else 'user' }}">{{ t.roles.get(role, role | capitalize) }}</span>
     </div>
 {% endmacro %}

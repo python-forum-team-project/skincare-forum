@@ -601,7 +601,13 @@ class WebMyReplies_Should(unittest.TestCase):
                 response = self.client.get('/profile/replies?user_id=99')
 
                 self.assertEqual(200, profile.status_code)
-                self.assertIn(f'href="/profile/replies">{heading}</a>', profile.text)
+                translations = get_translations(language)
+                self.assertIn(f'<h2>{translations["profile"]["my_activity"]}</h2>', profile.text)
+                self.assertIn(f'<summary>{heading} (1)</summary>', profile.text)
+                self.assertIn(f'href="/profile/replies">{translations["profile"]["open_my_replies"]}</a>', profile.text)
+                self.assertIn(f'href="/forum/topics/42#reply-6">{topic_link}</a>', profile.text)
+                actions = profile.text.split('class="profile-actions"', 1)[1].split('</div>', 1)[0]
+                self.assertNotIn('/profile/replies', actions)
                 self.assertEqual(200, response.status_code)
                 self.assertIn(f'<html lang="{language}">', response.text)
                 self.assertIn(f'<h1>{heading}</h1>', response.text)
@@ -609,13 +615,12 @@ class WebMyReplies_Should(unittest.TestCase):
                 self.assertIn('name="return_to" value="/profile/replies"', response.text)
                 self.assertIn('Original topic title', response.text)
                 self.assertIn('My original reply.', response.text)
-                translations = get_translations(language)
                 self.assertIn(created_at.strftime(translations['common']['date_time_format']), response.text)
                 self.assertIn(f'href="/profile">{translations["profile"]["back"]}</a>', response.text)
                 self.assertIn(translations['profile']['my_replies_intro'], response.text)
                 self.assertEqual((4, False, 4, 4), mock_read.call_args.args[1])
 
-        self.assertEqual(3, mock_read.call_count)
+        self.assertEqual(6, mock_read.call_count)
 
     @patch('services.replies_service.read_query')
     def test_escapesTopicTitlesAndReplyContent(self, mock_read):
@@ -641,7 +646,7 @@ class WebMyReplies_Should(unittest.TestCase):
 
                 self.assertEqual(200, response.status_code)
                 self.assertIn(get_translations(language)['profile']['no_replies'], unescape(response.text))
-                self.assertNotIn('class="reply-card"', response.text)
+                self.assertNotIn('#reply-', response.text)
 
     @patch('services.replies_service.read_query')
     def test_redirectsGuestToLogin_beforeLoadingReplies(self, mock_read):
@@ -683,6 +688,10 @@ class WebProfile_Should(unittest.TestCase):
         self.mock_topics = topics_patch.start()
         self.addCleanup(topics_patch.stop)
 
+        replies_patch = patch('routers.web.web_user_routers.get_own_replies', return_value=[])
+        self.mock_replies = replies_patch.start()
+        self.addCleanup(replies_patch.stop)
+
         template_patch = patch('routers.web.web_user_routers.templates.TemplateResponse')
         self.mock_template = template_patch.start()
         self.addCleanup(template_patch.stop)
@@ -695,6 +704,7 @@ class WebProfile_Should(unittest.TestCase):
         self.assertEqual('/login', response.headers['location'])
         self.mock_profile.assert_not_called()
         self.mock_topics.assert_not_called()
+        self.mock_replies.assert_not_called()
 
     def test_loadsTopicsForAuthenticatedUser(self):
         self.request.query_params = {'user_id': '7'}
@@ -706,6 +716,8 @@ class WebProfile_Should(unittest.TestCase):
         self.mock_topics.assert_called_once_with(self.user.user_id)
         context = self.mock_template.call_args.kwargs['context']
         self.assertEqual(self.mock_topics.return_value, context['my_topics'])
+        self.mock_replies.assert_called_once_with(self.user)
+        self.assertEqual(self.mock_replies.return_value, context['my_replies'])
         self.assertTrue(context['can_create_topic'])
 
     def test_showsSuccessMessage_onceOnProfile(self):
@@ -1007,7 +1019,8 @@ class ProfileTopicsTemplate_Should(unittest.TestCase):
         html = template.render(language='en', t=get_translations('en'), request=make_request(), current_user=profile, profile=profile,
                                my_topics=topics, can_create_topic=True)
 
-        self.assertIn('<details class="profile-setting profile-topics">', html)
+        activity = html.split('<h2>My Activity</h2>', 1)[1].split('</section>', 1)[0]
+        self.assertEqual(2, activity.count('<details class="profile-setting">'))
         self.assertIn('<summary>My Topics (2)</summary>', html)
         self.assertLess(html.index('href="/forum/topics/8">New private topic'), html.index('href="/forum/topics/4">Older topic'))
         self.assertLess(html.index('My Topics (2)'), html.index('Account Settings'))

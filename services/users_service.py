@@ -45,6 +45,18 @@ def get_user_by_username(username: str) -> User | None:
     return User.from_query_result(*data[0])
 
 
+def get_public_user(username: str) -> dict | None:
+    data = read_query('''SELECT user_id, username, avatar_url FROM users WHERE username = ?''',
+                      (username,)
+                      )
+
+    if not data:
+        return None
+
+    user_id, username, avatar_url = data[0]
+    return {'user_id': user_id, 'username': username, 'avatar_url': avatar_url}
+
+
 def delete_expired_registrations() -> int:
     return update_query('''DELETE FROM pending_registrations WHERE expires_at <= UTC_TIMESTAMP()''')
 

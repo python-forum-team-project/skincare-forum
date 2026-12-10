@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link href="{{ url_for('static', path='/css/styles.css') }}"
           type="text/css" rel="stylesheet">
-    {% from 'macros.html' import load_header, load_footer, load_favicon with context %}
+    {% from 'macros.html' import load_header, load_footer, load_favicon, public_user_url with context %}
     {{ load_favicon() }}
     <title>SkinCare Forum - {{ t.navigation.topics }}</title>
 </head>
@@ -58,7 +58,8 @@
             <article class="topic-card">
                 <h2><a href="/forum/topics/{{ topic.id }}">{{ topic.title }}</a></h2>
                 <p class="post-info">
-                    {{ t.topics.by }} {{ topic.author }} · {{ topic.created_at.strftime(t.common.date_time_format) }}
+                    {{ t.topics.by }} <a href="{{ public_user_url(topic.author) }}">{{ topic.author }}</a>
+                    · {{ topic.created_at.strftime(t.common.date_time_format) }}
                     · {{ topic.reply_count }} {{ t.replies.count_one if topic.reply_count == 1 else t.replies.count_many }}
                 </p>
                 {% if topic.is_locked or topic.is_private %}

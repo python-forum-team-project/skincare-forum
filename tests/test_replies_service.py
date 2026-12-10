@@ -149,7 +149,7 @@ class RepliesServiceShould(unittest.TestCase):
         
     @patch('services.replies_service.read_query')
     def test_getPublicByAuthor_returnsRepliesOfAuthor(self, mock_read):
-        mock_read.return_value = [(1, 2, 4, 'A valid reply', None)]
+        mock_read.return_value = [(1, 2, 4, 'A valid reply', None, 'Public topic')]
 
         result = replies_service.get_public_by_author(4)
 

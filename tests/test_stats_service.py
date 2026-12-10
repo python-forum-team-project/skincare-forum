@@ -48,19 +48,21 @@ class GetHomeStats_Should(unittest.TestCase):
 
 class HomeRouters_Should(unittest.TestCase):
 
+    @patch('routers.web.web_home_routers.get_top_users')
     @patch('routers.web.web_home_routers.templates')
     @patch('routers.web.web_home_routers.get_web_current_user')
     @patch('routers.web.web_home_routers.get_topics_by_replies')
     @patch('routers.web.web_home_routers.get_recent_topics')
     @patch('routers.web.web_home_routers.get_home_stats')
     def test_passesStatsAndTopicsAndUser_toHomeTemplate(self, mock_stats, mock_recent, mock_popular,
-                                                      mock_user, mock_templates):
+                                                      mock_user, mock_templates, mock_top_users):
         request = Mock()
         mock_stats.return_value = {'users': 5, 'topics': 2, 'active_users': 4, 'replies': 8, 'online_users': 1}
         mock_recent.return_value = [{'topic_id': 1, 'title': 'Best SPF', 'author': 'anna', 'created_at': NOW}]
         mock_popular.return_value = [{'topic_id': 2, 'title': 'Daily routine', 'author': 'maria',
                                      'created_at': NOW, 'replies_count': 5}]
         mock_user.return_value = None
+        mock_top_users.return_value = [{'user_id': 5, 'username': 'anna'}]
 
         result = web_home_routers.index(request)
 
@@ -68,10 +70,12 @@ class HomeRouters_Should(unittest.TestCase):
         mock_templates.TemplateResponse.assert_called_once_with(
             request=request, name='index.html',
             context={'stats': mock_stats.return_value, 'current_user': None,
-                     'recent_topics': mock_recent.return_value, 'popular_topics': mock_popular.return_value})
+                     'recent_topics': mock_recent.return_value, 'popular_topics': mock_popular.return_value,
+                     'top_users': mock_top_users.return_value})
         mock_stats.assert_called_once_with()
         mock_recent.assert_called_once_with()
         mock_popular.assert_called_once_with()
+        mock_top_users.assert_called_once_with()
         mock_user.assert_called_once_with(request)
 
     def test_homeTemplateShowsInitialOnlineCount(self):
@@ -175,11 +179,12 @@ class StatsTopUsers_Should(unittest.TestCase):
 
     @patch('services.stats_service.read_query')
     def test_getTopUsers_returnsUsersWithLikesDislikesAndRatio(self, mock_read):
-        mock_read.return_value = [(5, 'ana', 3, 1, 0.75)]
+        mock_read.return_value = [(5, 'ana', 3, 1, 0.75, '/static/images/default-avatar.png')]
 
         result = stats_service.get_top_users()
 
-        expected = [{'user_id': 5, 'username': 'ana', 'likes': 3, 'dislikes': 1, 'likes_ratio': 0.75}]
+        expected = [{'user_id': 5, 'username': 'ana', 'likes': 3, 'dislikes': 1, 'likes_ratio': 0.75,
+                     'avatar_url': '/static/images/default-avatar.png'}]
         self.assertEqual(expected, result)
 
     @patch('services.stats_service.read_query')

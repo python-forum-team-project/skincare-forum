@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link href="../static/css/styles.css" type="text/css" rel="stylesheet">
-    {% from 'macros.html' import load_header, load_footer, user_form, load_favicon with context %}
+    {% from 'macros.html' import load_header, load_footer, user_form, load_favicon, activity_topics, activity_replies with context %}
     {{ load_favicon() }}
     <title>SkinCare® Forum - {{ t.navigation.profile }}</title>
 </head>
@@ -48,34 +48,29 @@
                 <div class="profile-actions">
                     <a class="button-link" href="/profile/edit">{{ t.profile.edit }}</a>
                     <a class="button-link profile-secondary" id="change-photo" href="#profile-photo">{{ t.profile.change_photo }}</a>
-                    <a class="button-link profile-secondary" href="/profile/replies">{{ t.profile.my_replies }}</a>
                 </div>
             </div>
         </div>
 
-        <details class="profile-setting profile-topics">
-            <summary>{{ t.profile.my_topics }} ({{ my_topics | length }})</summary>
-            {% if my_topics %}
-                <ul>
-                    {% for topic in my_topics %}
-                        <li>
-                            <a href="/forum/topics/{{ topic.id }}">{{ topic.title }}</a>
-                            <p class="post-info">
-                                {{ topic.created_at.strftime(t.common.date_time_format) }}
-                                · {{ topic.reply_count }} {{ t.replies.count_one if topic.reply_count == 1 else t.replies.count_many }}
-                                {% if topic.is_private %}<span class="badge">{{ t.topics.private }}</span>{% endif %}
-                                {% if topic.is_locked %}<span class="badge badge-locked">{{ t.topics.locked }}</span>{% endif %}
-                            </p>
-                        </li>
-                    {% endfor %}
-                </ul>
-            {% else %}
-                <p>{{ t.profile.no_topics }}</p>
-            {% endif %}
-            {% if can_create_topic %}
-                <a href="/forum/topics/create">{{ t.topics.create }}</a>
-            {% endif %}
-        </details>
+        <section class="profile-settings profile-topics">
+            <h2>{{ t.profile.my_activity }}</h2>
+
+            <details class="profile-setting">
+                <summary>{{ t.profile.my_topics }} ({{ my_topics | length }})</summary>
+                {{ activity_topics(my_topics, t.profile.no_topics) }}
+                {% if can_create_topic %}
+                    <a href="/forum/topics/create">{{ t.topics.create }}</a>
+                {% endif %}
+            </details>
+
+            <details class="profile-setting">
+                <summary>{{ t.profile.my_replies }} ({{ my_replies | length }})</summary>
+                {{ activity_replies(my_replies, t.profile.no_replies) }}
+                {% if my_replies %}
+                    <a href="/profile/replies">{{ t.profile.open_my_replies }}</a>
+                {% endif %}
+            </details>
+        </section>
 
         <section class="profile-settings">
             <h2>{{ t.profile.settings }}</h2>

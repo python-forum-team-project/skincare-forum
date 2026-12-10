@@ -6,16 +6,18 @@ SkinCare Forum is a community for discussing skincare products, routines, and pe
 - [Live demo](https://skincare.winosophia.com/)
 - [Hosted Swagger UI](https://skincare.winosophia.com/docs)
 
-The demo can run a different revision from the one checked out locally.
+This README describes the final-release feature set. The live demo can run a different revision from the one checked out locally.
 
 ## Features
 
 - **Accounts.** Email verification and resend, sign-in and sign-out, editable names and email, password change and recovery, account deactivation, and Cloudinary profile pictures. Usernames stay fixed during profile editing.
-- **Discussions.** Public and private topics, title and content search, sorting by date or reply count, pagination, topic locking, member management, replies, likes and dislikes, and best reply selection. Authors can see their topics on their profile.
-- **Home and administration.** Forum counts, up to ten recent and ten most discussed public topics, and an online count based on activity within five minutes. Admins and owners can search accounts, see user activity, and manage accounts within role restrictions.
+- **Discussions.** Public and private topics, title and content search, sorting by date or reply count, pagination, topic locking, member management, replies, likes and dislikes, and best reply selection.
+- **My Activity.** A member's profile groups My Topics and My Replies into matching collapsible sections. My Replies lists the member's own replies, newest first, with topic titles, original content, localized dates, and direct links to the replies. It includes accessible public and private discussions, including locked topics, and excludes private discussions the member can no longer access.
+- **Public User Activity.** Guests and signed-in users can open an author's public activity from existing username and avatar links. The page lists the author's public topics and replies with links to the discussions. Private discussions and personal account information are excluded, even for administrators and owners.
+- **Home and administration.** Forum counts, up to ten recent and ten most discussed public topics, a Top 10 Users ranking available to guests and signed-in members, and an online count based on activity within five minutes. The user ranking links to public activity pages and does not disclose private discussion activity or personal account information. Admins and owners can search accounts, see user activity, and manage accounts within role restrictions.
 - **Languages and AI.** A responsive browser interface in English, Bulgarian, and German, localized account emails, and on-demand summaries of public discussions.
 
-The core browser discussion flows and the REST API are implemented. Profiles show the member's topics. The complete self-service list of a member's replies is still pending, and the optional tag system is absent.
+The final-release scope covers the core browser discussion flows and REST API, personal activity, public user activity, profile pictures, and public rankings. The optional tag management system, including tag requests, filtering and administrative tag management, is intentionally outside the project scope.
 
 ## Stack and architecture
 
@@ -52,6 +54,8 @@ skincare-forum/
 | Capability | Guest | User | Moderator | Admin | Owner |
 | --- | --- | --- | --- | --- | --- |
 | Browse public topics and replies | Yes | Yes | Yes | Yes | Yes |
+| View Top 10 Users and another user's public activity | Yes | Yes | Yes | Yes | Yes |
+| View own topics and currently accessible own replies |  | Yes | Yes | Yes | Yes |
 | Write topics and replies, vote on others' replies |  | Yes | Yes | Yes | Yes |
 | View a private topic |  | Author or member | Author or member | Yes | Yes |
 | Edit own content and choose a best reply on own topics |  | Yes | Yes | Yes | Yes |
@@ -123,7 +127,7 @@ Start the app from the repository root. In PyCharm, set this directory as the wo
 .\.venv\Scripts\python.exe -m uvicorn main:app --reload
 ```
 
-Open [the website](http://localhost:8000/), [Swagger UI](http://localhost:8000/docs), or [ReDoc](http://localhost:8000/redoc). Main browser pages include `/forum/topics`, `/register`, `/login`, `/profile`, and `/admin/users`. Configure SMTP to verify registration and password recovery. Avatar uploads and AI summaries use their own optional provider credentials.
+Open [the website](http://localhost:8000/), [Swagger UI](http://localhost:8000/docs), or [ReDoc](http://localhost:8000/redoc). Main browser pages include `/forum/topics`, `/register`, `/login`, `/profile`, `/profile/replies`, and `/admin/users`. Public user activity pages are accessible through author links and the homepage ranking. Configure SMTP to verify registration and password recovery. Avatar uploads and AI summaries use their own optional provider credentials.
 
 ## Database design
 
@@ -159,6 +163,9 @@ Send a JSON body when the endpoint expects data and pass the `access_token` from
 | POST, DELETE | `/users/{user_id}/avatar` | Upload or remove another user's avatar | Admin or owner |
 | GET | `/users/online` | Read the online count | Public |
 | GET | `/users/{user_id}/replies` | List a user's replies in public topics | Public |
+| GET | `/users/{user_id}/topics` | List a user's public topics | Public |
+
+The public user activity endpoints return only the selected author's public forum contributions. They do not expose private-topic content or personal account details, regardless of the requesting user's role. The signed-in member's own replies page is separate and follows current topic visibility permissions.
 
 ### Topics, replies, and statistics
 
@@ -183,7 +190,7 @@ Send a JSON body when the endpoint expects data and pass the `access_token` from
 
 ## Languages and automated emails
 
-The language picker stores a one-year browser cookie. English is the default and supplies fallback strings. Each JSON catalog in [`languages/`](languages/) has 20 sections and 391 entries. Jinja2 receives the selected language and its translation dictionary as template context.
+The language picker stores a one-year browser cookie. English is the default and supplies fallback strings. The three JSON catalogs in [`languages/`](languages/) share a common set of translation keys, including labels for personal activity, public user activity, and the homepage ranking. Jinja2 receives the selected language and its translation dictionary as template context.
 
 Registration verification, password reset, and reset confirmation emails have localized subjects and bodies. Browser requests use the selected language, while REST account endpoints use English. Topic titles, posts, and replies remain in the language in which members wrote them. Some framework validation responses and browser-supplied messages use their own default language.
 
@@ -205,7 +212,7 @@ Run the suite from the repository root. The tests use `unittest`, mocks, and Fas
 .\.venv\Scripts\python.exe -m coverage report -m --precision=2
 ```
 
-To check the assignment's 80% service-layer requirement, run coverage with `--source=services` in place of `--source=.` and add `--fail-under=80` to the report command. The 10 December 2026 local audit passed all 836 tests, with no failures, errors, or skips. It measured 100% statement and branch coverage for the measured Python application and for the service layer. The suite primarily validates isolated behavior. Live MariaDB queries, external calls, and complete browser flows require separate integration checks.
+To check the assignment's 80% service-layer requirement, run coverage with `--source=services` in place of `--source=.` and add `--fail-under=80` to the report command. Use the latest full test run and CI results to verify the current revision rather than relying on a historical test count or coverage figure. Regression checks should cover ownership and current visibility in My Replies, public-only author activity and rankings, and REST reply authorization after private-topic membership is revoked. Check invitation messages and the activity interface in all three supported languages. The suite primarily validates isolated behavior. Live MariaDB queries, external calls, and complete browser flows require separate integration checks.
 
 ## CI and deployment
 
@@ -217,7 +224,7 @@ After a successful push build on `main`, the deployment job connects to a Linux 
 
 The project uses hashed passwords, signed expiring JWTs tied to revocable database sessions, CSRF checks on state-changing browser forms, and HttpOnly cookies with SameSite Lax. Enable Secure cookies for HTTPS deployments. Verification and reset tokens are stored as hashes. SQL values are passed as parameters, Pydantic validates request data, and Jinja2 escapes normal HTML template output. Avatar uploads accept non-animated JPEG or PNG files up to 5 MiB and 4096 pixels per side, then re-encode them as 256 × 256 JPEGs.
 
-As an educational project, SkinCare Forum would benefit from end-to-end tests against a disposable database and a review of session and privacy controls before processing real user content. Email changes clear the verification flag without triggering re-verification, so recovery via the new email is unavailable until it is verified.
+Personal activity is filtered by ownership and current topic access. Public activity and rankings must remain public-only and must not expose personal account data. As an educational project, SkinCare Forum would benefit from end-to-end tests against a disposable MariaDB database and a review of session and privacy controls before processing real user content. Email changes clear the verification flag without triggering re-verification, so recovery via the new email is unavailable until it is verified.
 
 ## Contributors
 

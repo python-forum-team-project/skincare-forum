@@ -7,7 +7,7 @@
     <link href="{{ url_for('static', path='/css/styles.css') }}"
           type="text/css" rel="stylesheet">
 
-    {% from 'macros.html' import load_header, load_footer, load_favicon with context %}
+    {% from 'macros.html' import load_header, load_footer, load_favicon, public_user_url with context %}
     {{ load_favicon() }}
 
     <title>SkinCare® Forum</title>
@@ -63,6 +63,39 @@
 
         </div>
 
+        <section class="recent-topics top-users">
+            <h2>{{ t.home.top_users }}</h2>
+            {% if top_users %}
+                <ol>
+                    {% for user in top_users %}
+                        {% set likes = t.votes.like_one if user.likes == 1 else t.votes.like_many %}
+                        {% set dislikes = t.votes.dislike_one if user.dislikes == 1 else t.votes.dislike_many %}
+                        {% set like_rate = '%.0f' | format(user.likes_ratio * 100) ~ '%' %}
+                        <li class="topic-item ranked-user">
+                            <a href="{{ public_user_url(user.username) }}">
+                                <img class="post-avatar" src="{{ user.avatar_url or '/static/images/default-avatar.png' }}"
+                                     alt="" width="24" height="24" loading="lazy">
+                                <span>{{ user.username }}</span>
+                            </a>
+                            <p>
+                                <span title="{{ user.likes }} {{ likes }}">
+                                    <span aria-hidden="true">▲</span> {{ user.likes }} <span class="ranked-user-label">{{ likes }}</span>
+                                </span>
+                                <span title="{{ user.dislikes }} {{ dislikes }}">
+                                    <span aria-hidden="true">▼</span> {{ user.dislikes }} <span class="ranked-user-label">{{ dislikes }}</span>
+                                </span>
+                                <span title="{{ t.home.likes_ratio }} {{ like_rate }}">
+                                    <span class="ranked-user-label">{{ t.home.likes_ratio }}</span> {{ like_rate }}
+                                </span>
+                            </p>
+                        </li>
+                    {% endfor %}
+                </ol>
+            {% else %}
+                <p>{{ t.home.no_ranked_users }}</p>
+            {% endif %}
+        </section>
+
         <div class="home-topics-container">
 
             <section class="recent-topics">
@@ -76,7 +109,7 @@
                             </a>
                         </h3>
 
-                        <p>{{ t.home.author }} {{ topic.author }}</p>
+                        <p>{{ t.home.author }} <a href="{{ public_user_url(topic.author) }}">{{ topic.author }}</a></p>
                         <p>{{ t.home.created }} {{ topic.created_at }}</p>
                     </div>
                 {% else %}
@@ -95,7 +128,7 @@
                             </a>
                         </h3>
 
-                        <p>{{ t.home.author }} {{ topic.author }}</p>
+                        <p>{{ t.home.author }} <a href="{{ public_user_url(topic.author) }}">{{ topic.author }}</a></p>
                         <p>{{ t.replies.title }}: {{ topic.replies_count }}</p>
                     </div>
                 {% else %}

@@ -121,15 +121,15 @@ def get_topic_member_ids(topic_id):
     
     
 def get_public_by_author(author_id):
-    sql = f'''
-    SELECT {_DATA_REPLY}
-    FROM replies
-    WHERE author_id = ?
-    AND topic_id IN (SELECT topic_id FROM topics WHERE is_private = FALSE)
-    ORDER BY created_at DESC
-    '''
-    data = read_query(sql, (author_id,))
-    return [Reply.from_query_result(*row) for row in data]
+    return [reply for reply, _ in get_public_replies_by_author(author_id)]
+
+
+def get_public_replies_by_author(author_id: int) -> list[tuple[Reply, str]]:
+    rows = read_query('''SELECT r.reply_id, r.topic_id, r.author_id, r.content, r.created_at, t.title FROM replies r JOIN topics t ON t.topic_id = r.topic_id WHERE r.author_id = ? AND t.is_private = FALSE ORDER BY r.created_at DESC, r.reply_id DESC''',
+                      (author_id,)
+                      )
+
+    return [(Reply.from_query_result(*row[:-1]), row[-1]) for row in rows]
 
 
 def set_best_reply(topic_id, reply_id):
