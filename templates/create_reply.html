@@ -6,6 +6,7 @@
     <link href="{{ url_for('static', path='/css/styles.css') }}"
           type="text/css" rel="stylesheet">
     {% from 'macros.html' import load_header, load_footer, load_favicon with context %}
+    {% from 'topic_macros.html' import reply_form with context %}
     {{ load_favicon() }}
     <title>SkinCare Forum - {{ t.replies.add }}</title>
 </head>
@@ -13,29 +14,16 @@
     {{ load_header(current_user, csrf_token, '/forum/topics/' ~ topic.id) }}
 
     <main>
+        <p class="breadcrumb"><a href="/forum/topics/{{ topic.id }}">&larr; {{ t.replies.back_to_topic }}</a></p>
         <h1>{{ t.replies.add }}</h1>
-        <p class="page-description">{{ t.replies.reply_to }} {{ topic.title }}</p>
 
-        {% if error %}
-            <p class="error">{{ t.messages.get(error, error) }}</p>
-        {% endif %}
+        <article class="topic-card reply-context">
+            <p class="post-info">{{ t.replies.reply_to }} <strong>{{ topic.author }}</strong></p>
+            <h2>{{ topic.title }}</h2>
+            <p class="post-content">{{ topic.content | truncate(300) }}</p>
+        </article>
 
-        <div class="grid-form-container post-form">
-            <form action="/topics/{{ topic.id }}/replies/create" method="post">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                <div class="grid-container-lr">
-                    <fieldset>
-                        <label for="content">{{ t.replies.yours }}</label>
-                        <textarea id="content" name="content" rows="8" required>{{ content }}</textarea>
-                    </fieldset>
-                    <fieldset>
-                        <button type="submit">{{ t.replies.add }}</button>
-                    </fieldset>
-                </div>
-            </form>
-        </div>
-
-        <p class="page-description"><a href="/topics/{{ topic.id }}">{{ t.replies.back_to_topic }}</a></p>
+        {{ reply_form('/forum/topics/' ~ topic.id ~ '/replies/create', t.replies.post, content, error, csrf_token) }}
     </main>
 
     {{ load_footer() }}

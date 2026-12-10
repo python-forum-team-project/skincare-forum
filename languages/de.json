@@ -203,6 +203,13 @@
         "back_to_list": "Zurück zu den Themen"
     },
     "replies": {
+        "post": "Antwort veröffentlichen",
+        "content_example": "Teile deine Erfahrungen oder beantworte die Frage.",
+        "content_limits": "2 bis 8192 Zeichen",
+        "best": "Beste Antwort",
+        "mark_best": "Als beste Antwort markieren",
+        "unmark_best": "Markierung als beste Antwort entfernen",
+        "confirm_delete": "Diese Antwort löschen? Das kann nicht rückgängig gemacht werden.",
         "title": "Antworten",
         "count_one": "Antwort",
         "count_many": "Antworten",
@@ -220,6 +227,28 @@
         "closed": "Dieses Thema ist für neue Antworten gesperrt.",
         "login_to_reply": ", um zu antworten.",
         "blocked": "Dein Konto ist gesperrt. Du kannst keine Antworten schreiben."
+    },
+    "members": {
+        "heading": "Mitglieder",
+        "description": "Dieses Thema ist privat. Nur der Autor, Administratoren und diese Mitglieder können es sehen.",
+        "remove": "Entfernen",
+        "leave": "Verlassen",
+        "confirm_leave": "Dieses Thema verlassen? Du kannst es danach nicht mehr sehen.",
+        "none": "Es wurden noch keine Mitglieder hinzugefügt.",
+        "add_member": "Mitglied hinzufügen",
+        "username": "Benutzername des Mitglieds",
+        "add": "Hinzufügen"
+    },
+    "votes": {
+        "heading": "Bewertungen",
+        "like": "Gefällt mir",
+        "dislike": "Gefällt mir nicht",
+        "undo_like": "Gefällt-mir-Stimme zurücknehmen",
+        "undo_dislike": "Gefällt-mir-nicht-Stimme zurücknehmen",
+        "like_one": "Gefällt-mir-Stimme",
+        "like_many": "Gefällt-mir-Stimmen",
+        "dislike_one": "Gefällt-mir-nicht-Stimme",
+        "dislike_many": "Gefällt-mir-nicht-Stimmen"
     },
     "ai": {
         "language_name": "Deutsch",
@@ -245,6 +274,14 @@
         "no_access": "Kein Zugriff"
     },
     "messages": {
+        "Your reply must be between 2 and 8192 characters.": "Deine Antwort muss zwischen 2 und 8192 Zeichen lang sein.",
+        "Your reply was posted.": "Deine Antwort wurde veröffentlicht.",
+        "Your reply was updated.": "Deine Antwort wurde aktualisiert.",
+        "The reply was deleted.": "Die Antwort wurde gelöscht.",
+        "That reply is not part of this topic.": "Diese Antwort gehört nicht zu diesem Thema.",
+        "You marked the best reply.": "Du hast die beste Antwort markiert.",
+        "This topic has no best reply.": "Für dieses Thema ist keine beste Antwort markiert.",
+        "The best reply was unmarked.": "Die Markierung der besten Antwort wurde entfernt.",
         "Invalid registration data": "Ungültige Registrierungsdaten",
         "Username or email already exists.": "Der Benutzername oder die E-Mail-Adresse wird bereits verwendet.",
         "Registration is already pending. Please check your email.": "Eine Registrierung wartet bereits auf Bestätigung. Schau in dein E-Mail-Postfach.",

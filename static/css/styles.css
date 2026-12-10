@@ -1119,3 +1119,206 @@ main.admin-panel {
 .post-form .error {
     margin-top: 0;
 }
+
+/* ---------- Members of a private topic ---------- */
+
+.members-card {
+    margin-bottom: 24px;
+    padding: 20px 24px;
+    background-color: #ffffff;
+    border: 1px solid #e0d6df;
+    border-radius: 8px;
+}
+
+.members-card h2 {
+    margin-top: 0;
+    text-align: left;
+}
+
+.members-list {
+    margin: 16px 0;
+    padding: 0;
+    list-style: none;
+}
+
+.members-list li {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 10px 0;
+    border-bottom: 1px solid #efe8ee;
+}
+
+.members-list li:last-child {
+    border-bottom: none;
+}
+
+.member-name {
+    font-weight: bold;
+}
+
+.small-button {
+    padding: 6px 14px;
+    font-size: 14px;
+}
+
+.add-member-form label {
+    display: block;
+    margin-bottom: 5px;
+    font-weight: bold;
+}
+
+.add-member-row {
+    display: flex;
+    gap: 10px;
+}
+
+.add-member-row input {
+    flex: 1;
+    padding: 11px 12px;
+    border: 1px solid #bcb4c1;
+    border-radius: 5px;
+    font: inherit;
+}
+
+/* ---------- Best reply ---------- */
+
+.reply-card.best-reply {
+    border: 2px solid #6f8f6a;
+    background-color: #f5faf3;
+}
+
+.best-reply-badge {
+    display: inline-block;
+    margin: 0 0 8px;
+    padding: 2px 12px;
+    border-radius: 999px;
+    background-color: #6f8f6a;
+    color: #ffffff;
+    font-size: 13px;
+    font-weight: bold;
+}
+
+/* ---------- Add reply page ---------- */
+
+.reply-context {
+    max-width: 760px;
+    margin: 0 auto 20px;
+}
+
+.reply-context h2 {
+    margin: 6px 0 0;
+    text-align: left;
+}
+
+/* ---------- Author column on topics and replies ---------- */
+
+.post-layout {
+    display: grid;
+    grid-template-columns: 120px 1fr;
+    gap: 24px;
+    align-items: start;
+}
+
+.post-author {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    text-align: center;
+}
+
+.post-avatar {
+    width: 56px;
+    height: 56px;
+    border: 1px solid #e0d6df;
+    border-radius: 50%;
+    object-fit: cover;
+    background-color: #eee6f2;
+}
+
+.post-author-name {
+    max-width: 100%;
+    font-weight: bold;
+    overflow-wrap: anywhere;
+}
+
+.post-body {
+    min-width: 0;
+}
+
+/* Role badges: burgundy owner, red admin, green moderator, grey user */
+
+.role-badge {
+    padding: 2px 10px;
+    border-radius: 999px;
+    color: #ffffff;
+    font-size: 12px;
+    font-weight: bold;
+    letter-spacing: 0.02em;
+}
+
+.role-owner {
+    background-color: #7b1e3a;
+}
+
+.role-admin {
+    background-color: #c62828;
+}
+
+.role-moderator {
+    background-color: #2e7d32;
+}
+
+.role-user {
+    background-color: #757575;
+}
+
+/* ---------- Likes and dislikes ---------- */
+
+.vote-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 14px;
+}
+
+.vote-button {
+    padding: 6px 12px;
+    border: 1px solid #cfc4d4;
+    border-radius: 999px;
+    background-color: #ffffff;
+    color: #4a3d57;
+    font: inherit;
+    font-size: 14px;
+    cursor: pointer;
+}
+
+.vote-button:hover {
+    background-color: #f3edf6;
+}
+
+.vote-button.vote-active {
+    border-color: #5c4470;
+    background-color: #5c4470;
+    color: #ffffff;
+}
+
+.vote-count {
+    color: #655f69;
+    font-size: 14px;
+}
+
+/* On phones the author goes above the post instead of beside it */
+@media (max-width: 600px) {
+    .post-layout {
+        grid-template-columns: 1fr;
+        gap: 12px;
+    }
+
+    .post-author {
+        flex-direction: row;
+        justify-content: flex-start;
+    }
+}

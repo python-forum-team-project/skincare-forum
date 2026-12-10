@@ -38,16 +38,25 @@ class TopicCreate(TopicUpdate):
 
 class TopicReply(Reply):
     author: str
+    author_role: str = 'user'
+    author_avatar_url: str | None = None
+    likes: int = 0
+    dislikes: int = 0
 
     @classmethod
-    def from_query_result(cls, reply_id, topic_id, author_id, content, created_at, author):
+    def from_query_result(cls, reply_id, topic_id, author_id, content, created_at, author,
+                          author_role='user', author_avatar_url=None, likes=0, dislikes=0):
         return cls(
             reply_id=reply_id,
             topic_id=topic_id,
             author_id=author_id,
             content=content,
             created_at=created_at,
-            author=author)
+            author=author,
+            author_role=author_role,
+            author_avatar_url=author_avatar_url,
+            likes=likes,
+            dislikes=dislikes)
 
 
 
@@ -59,18 +68,23 @@ class TopicResponse(BaseModel):
     created_at: datetime
     is_locked: bool
     is_private: bool
+    author_role: str = 'user'
+    author_avatar_url: str | None = None
     replies: list[TopicReply] = []
 
     @classmethod
-    def from_query_results(cls, id, author, title, content, created_at, is_locked, is_private, replies):
-        return cls(id=id, 
-                   author=author, 
-                   title=title, 
+    def from_query_results(cls, id, author, title, content, created_at, is_locked, is_private,
+                           author_role='user', author_avatar_url=None, replies=()):
+        return cls(id=id,
+                   author=author,
+                   title=title,
                    content=content,
-                   created_at=created_at, 
+                   created_at=created_at,
                    is_locked=is_locked,
                    is_private=is_private,
-                   replies=replies
+                   author_role=author_role,
+                   author_avatar_url=author_avatar_url,
+                   replies=list(replies)
                    )
 
 

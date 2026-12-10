@@ -51,6 +51,12 @@ def can_reply(user: User | None, topic: Topic, member_ids: list[int]) -> bool:
             and can_view_topic(user, topic, member_ids))
 
 
+def can_choose_best_reply(user: User | None, topic: Topic) -> bool:
+    return (user is not None
+            and not user.is_blocked
+            and user.user_id == topic.author_id)
+
+
 def can_vote(user: User | None, topic: Topic, member_ids: list[int]) -> bool:
     return (user is not None
             and not user.is_blocked

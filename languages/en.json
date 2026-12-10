@@ -203,6 +203,13 @@
         "back_to_list": "Back to Topics"
     },
     "replies": {
+        "post": "Post Reply",
+        "content_example": "Share your experience or answer the question.",
+        "content_limits": "2 to 8192 characters",
+        "best": "Best reply",
+        "mark_best": "Mark as Best Reply",
+        "unmark_best": "Unmark Best Reply",
+        "confirm_delete": "Delete this reply? This cannot be undone.",
         "title": "Replies",
         "count_one": "reply",
         "count_many": "replies",
@@ -220,6 +227,28 @@
         "closed": "This topic is locked, so new replies are closed.",
         "login_to_reply": " to add a reply.",
         "blocked": "Your account is blocked. You cannot add replies."
+    },
+    "members": {
+        "heading": "Members",
+        "description": "This topic is private. Only its author, admins and these members can see it.",
+        "remove": "Remove",
+        "leave": "Leave",
+        "confirm_leave": "Leave this topic? You will no longer be able to see it.",
+        "none": "Nobody has been added yet.",
+        "add_member": "Add a member",
+        "username": "Their username",
+        "add": "Add"
+    },
+    "votes": {
+        "heading": "Votes",
+        "like": "Like",
+        "dislike": "Dislike",
+        "undo_like": "Take back your like",
+        "undo_dislike": "Take back your dislike",
+        "like_one": "like",
+        "like_many": "likes",
+        "dislike_one": "dislike",
+        "dislike_many": "dislikes"
     },
     "ai": {
         "language_name": "English",
@@ -245,6 +274,14 @@
         "no_access": "No access"
     },
     "messages": {
+        "Your reply must be between 2 and 8192 characters.": "Your reply must be between 2 and 8192 characters.",
+        "Your reply was posted.": "Your reply was posted.",
+        "Your reply was updated.": "Your reply was updated.",
+        "The reply was deleted.": "The reply was deleted.",
+        "That reply is not part of this topic.": "That reply is not part of this topic.",
+        "You marked the best reply.": "You marked the best reply.",
+        "This topic has no best reply.": "This topic has no best reply.",
+        "The best reply was unmarked.": "The best reply was unmarked.",
         "Invalid registration data": "Invalid registration data",
         "Username or email already exists.": "Username or email already exists.",
         "Registration is already pending. Please check your email.": "Registration is already pending. Please check your email.",

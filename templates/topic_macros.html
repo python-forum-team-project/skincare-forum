@@ -52,3 +52,54 @@
         </form>
     </div>
 {% endmacro %}
+
+
+{#
+    Who wrote a topic or reply: profile picture on top, username in the middle, role badge below.
+
+    username   - the author's username
+    role       - 'owner', 'admin', 'moderator' or 'user' (the badge colour depends on it)
+    avatar_url - the uploaded profile picture, or None to show the default one
+#}
+{% macro author_card(username, role, avatar_url) %}
+    <div class="post-author">
+        <img class="post-avatar" src="{{ avatar_url or '/static/images/default-avatar.png' }}"
+             alt="" width="56" height="56">
+        <span class="post-author-name">{{ username }}</span>
+        <span class="role-badge role-{{ role if role in ('owner', 'admin', 'moderator') else 'user' }}">{{ t.roles.get(role, role | capitalize) }}</span>
+    </div>
+{% endmacro %}
+
+
+{#
+    The form for adding AND editing a reply.
+
+    action      - the URL the form is sent to
+    button_text - the text on the submit button
+    content     - the text to show in the box (empty for a new reply)
+    error       - an error message to show above the form, or None
+    csrf_token  - the token from csrf_context
+#}
+{% macro reply_form(action, button_text, content, error, csrf_token) %}
+    <div class="grid-form-container post-form">
+        {% if error %}
+            <p class="error">{{ t.messages.get(error, error) }}</p>
+        {% endif %}
+
+        <form action="{{ action }}" method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <div class="grid-container-lr">
+                <fieldset>
+                    <label for="content">{{ t.replies.yours }}</label>
+                    <textarea id="content" name="content" rows="8"
+                              minlength="2" maxlength="8192" required
+                              placeholder="{{ t.replies.content_example }}">{{ content }}</textarea>
+                    <small class="field-hint">{{ t.replies.content_limits }}</small>
+                </fieldset>
+                <fieldset>
+                    <button type="submit">{{ button_text }}</button>
+                </fieldset>
+            </div>
+        </form>
+    </div>
+{% endmacro %}
