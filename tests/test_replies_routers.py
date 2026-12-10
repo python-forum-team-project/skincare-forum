@@ -1,12 +1,14 @@
 import unittest
 from unittest.mock import patch, Mock
 
-from fastapi import HTTPException
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
 
 with patch.dict('os.environ', {'JWT_SECRET': 'test-secret'}):
     from routers.api import replies_routers, stats_routers
 
 from data.models.reply import Reply, ReplyCreate, ReplyUpdate, VoteCreate, BestReplyCreate
+from data.models.topics import Topic
 from data.models.user import User
 
 
@@ -322,6 +324,93 @@ class RepliesRouters_Should(unittest.TestCase):
             replies_routers.delete_best_reply(1, make_user(user_id=9))
 
         self.assertEqual(404, ctx.exception.status_code)
+
+
+class ReplyMutationHttp_Should(unittest.TestCase):
+
+    def setUp(self):
+        app = FastAPI()
+        app.include_router(replies_routers.replies_router)
+        self.client = TestClient(app, headers={'Authorization': 'Bearer fixture-token'})
+        self.addCleanup(self.client.close)
+        self.user = self.enterContext(patch('common.auth.resolve_user', return_value=make_user()))
+        self.reply = make_reply()
+        self.topic = Topic(topic_id=1, author_id=9, title='Fixture topic', content='Fixture discussion',
+                           is_private=False, is_locked=False)
+        service = replies_routers.replies_service
+        self.enterContext(patch.object(service, 'get_by_id', return_value=self.reply))
+        self.enterContext(patch.object(service, 'get_topic', return_value=self.topic))
+        self.members = self.enterContext(patch.object(service, 'get_topic_member_ids', return_value=[]))
+        self.update = self.enterContext(patch.object(service, 'update', return_value=self.reply))
+        self.delete = self.enterContext(patch.object(service, 'delete'))
+        self.create = self.enterContext(patch.object(service, 'create'))
+
+    def test_authorCanEditOwnPublicReply(self):
+        response = self.client.put('/replies/1', json={'content': 'Updated fixture reply'})
+
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(1, response.json()['reply_id'])
+        self.update.assert_called_once_with(1, 'Updated fixture reply')
+
+    def test_currentPrivateMemberCanEditOwnReply(self):
+        self.topic.is_private = True
+        self.members.return_value = [4]
+
+        response = self.client.put('/replies/1', json={'content': 'Updated fixture reply'})
+
+        self.assertEqual(200, response.status_code)
+        self.update.assert_called_once_with(1, 'Updated fixture reply')
+
+    def test_formerPrivateMemberCannotEditOwnReply(self):
+        self.topic.is_private = True
+
+        response = self.client.put('/replies/1', json={'content': 'Updated fixture reply'})
+
+        self.assertEqual(403, response.status_code)
+        self.update.assert_not_called()
+
+    def test_formerPrivateMemberCannotDeleteOwnReply(self):
+        self.topic.is_private = True
+
+        response = self.client.delete('/replies/1')
+
+        self.assertEqual(403, response.status_code)
+        self.delete.assert_not_called()
+
+    def test_nonAuthorCannotEditOrDeletePublicReply(self):
+        self.user.return_value = make_user(user_id=6)
+
+        edited = self.client.put('/replies/1', json={'content': 'Updated fixture reply'})
+        deleted = self.client.delete('/replies/1')
+
+        self.assertEqual(403, edited.status_code)
+        self.assertEqual(403, deleted.status_code)
+        self.update.assert_not_called()
+        self.delete.assert_not_called()
+
+    def test_ownerCanDeleteAnotherUsersReply_inPrivateTopic(self):
+        self.topic.is_private = True
+        self.user.return_value = make_user(user_id=6).model_copy(update={'role_name': 'owner'})
+
+        response = self.client.delete('/replies/1')
+
+        self.assertEqual(204, response.status_code)
+        self.assertEqual(b'', response.content)
+        self.delete.assert_called_once_with(1)
+
+    def test_lockedTopicBlocksNewReplies_butAllowsAuthorToMaintainExistingReply(self):
+        self.topic.is_locked = True
+
+        created = self.client.post('/topics/1/replies', json={'content': 'New fixture reply'})
+        edited = self.client.put('/replies/1', json={'content': 'Updated fixture reply'})
+        deleted = self.client.delete('/replies/1')
+
+        self.assertEqual(403, created.status_code)
+        self.create.assert_not_called()
+        self.assertEqual(200, edited.status_code)
+        self.update.assert_called_once_with(1, 'Updated fixture reply')
+        self.assertEqual(204, deleted.status_code)
+        self.delete.assert_called_once_with(1)
 
 
 @patch('routers.api.replies_routers.replies_service')

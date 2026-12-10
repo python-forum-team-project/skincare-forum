@@ -1175,10 +1175,21 @@ main.admin-panel {
 
 .add-member-row input {
     flex: 1;
+    min-width: 0;
     padding: 11px 12px;
     border: 1px solid #bcb4c1;
     border-radius: 5px;
     font: inherit;
+}
+
+@media (max-width: 480px) {
+    .add-member-row {
+        flex-direction: column;
+    }
+
+    .add-member-row button {
+        align-self: flex-start;
+    }
 }
 
 /* ---------- Best reply ---------- */

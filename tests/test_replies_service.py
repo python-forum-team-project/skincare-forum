@@ -1,9 +1,11 @@
+import sqlite3
 import unittest
 from datetime import datetime
 from unittest.mock import patch
 
 from data.models.reply import Reply
 from data.models.topics import Topic
+from data.models.user import User
 from services import replies_service
 
 NOW = datetime(2026, 11, 23, 12, 0)
@@ -185,6 +187,84 @@ class RepliesServiceShould(unittest.TestCase):
         mock_update.assert_called_once()
         params = mock_update.call_args[0][1]
         self.assertEqual((1,),params)
+
+
+class OwnRepliesServiceShould(unittest.TestCase):
+
+    def setUp(self):
+        self.db = sqlite3.connect(':memory:')
+        self.addCleanup(self.db.close)
+        self.db.executescript('''
+            CREATE TABLE topics (topic_id INTEGER PRIMARY KEY, author_id INTEGER, title TEXT, is_private BOOLEAN, is_locked BOOLEAN);
+            CREATE TABLE topic_members (topic_id INTEGER, user_id INTEGER);
+            CREATE TABLE replies (reply_id INTEGER PRIMARY KEY, topic_id INTEGER, author_id INTEGER, content TEXT, created_at TEXT);
+            INSERT INTO topics VALUES
+                (10, 9, 'Public discussion', FALSE, FALSE),
+                (20, 5, 'Own private discussion', TRUE, FALSE),
+                (30, 9, 'Private discussion for members', TRUE, FALSE),
+                (40, 9, 'Inaccessible private discussion', TRUE, FALSE),
+                (50, 9, 'Locked private discussion for members', TRUE, TRUE),
+                (60, 9, 'Locked public discussion', FALSE, TRUE);
+            INSERT INTO topic_members VALUES (30, 5), (40, 9), (50, 5);
+            INSERT INTO replies VALUES
+                (11, 10, 5, 'Public reply', '2026-11-23 10:00:00'),
+                (12, 20, 5, 'Reply in my own topic', '2026-11-23 12:00:00'),
+                (13, 30, 5, 'Private member reply', '2026-11-23 13:00:00'),
+                (14, 40, 5, 'Inaccessible reply', '2026-11-23 14:00:00'),
+                (15, 50, 5, 'Reply in a locked private topic', '2026-11-23 13:00:00'),
+                (16, 10, 9, 'Reply by another user', '2026-11-23 15:00:00'),
+                (17, 99, 5, 'Reply without a topic', '2026-11-23 16:00:00'),
+                (18, 60, 5, 'Reply in a locked public topic', '2026-11-23 09:00:00'),
+                (19, 40, 7, 'Only reply in an inaccessible topic', '2026-11-23 10:00:00');
+        ''')
+        self.user = User(user_id=5, username='test_user', role_name='user', is_blocked=False)
+
+    def test_getOwnReplies_returnsOnlyAccessibleOwnRepliesNewestFirst(self):
+        with patch('services.replies_service.read_query', side_effect=self.db.execute):
+            result = replies_service.get_own_replies(self.user)
+
+        self.assertEqual([15, 13, 12, 11, 18], [reply.reply_id for reply, _ in result])
+        self.assertEqual([5] * 5, [reply.author_id for reply, _ in result])
+        self.assertEqual((Reply(topic_id=10, reply_id=11, author_id=5, content='Public reply',
+                                created_at=datetime(2026, 11, 23, 10, 0)), 'Public discussion'), result[3])
+
+    def test_getOwnReplies_preservesExistingPrivateTopicAccessForEachRole(self):
+        for role, expected in (('user', [15, 13, 12, 11, 18]),
+                               ('moderator', [15, 13, 12, 11, 18]),
+                               ('admin', [14, 15, 13, 12, 11, 18]),
+                               ('owner', [14, 15, 13, 12, 11, 18])):
+            with self.subTest(role=role), patch('services.replies_service.read_query', side_effect=self.db.execute):
+                self.user.role_name = role
+                result = replies_service.get_own_replies(self.user)
+                self.assertEqual(expected, [reply.reply_id for reply, _ in result])
+
+    def test_getOwnReplies_excludesRepliesAfterMembershipIsRevoked(self):
+        with patch('services.replies_service.read_query', side_effect=self.db.execute):
+            self.assertIn(13, [reply.reply_id for reply, _ in replies_service.get_own_replies(self.user)])
+
+            self.db.execute('DELETE FROM topic_members WHERE topic_id = ? AND user_id = ?', (30, 5))
+
+            result = replies_service.get_own_replies(self.user)
+            self.assertEqual([15, 12, 11, 18], [reply.reply_id for reply, _ in result])
+            self.assertNotIn('Private discussion for members', [title for _, title in result])
+
+    def test_getOwnReplies_excludesDeletedReplies(self):
+        self.db.execute('DELETE FROM replies WHERE reply_id = ?', (11,))
+
+        with patch('services.replies_service.read_query', side_effect=self.db.execute):
+            result = replies_service.get_own_replies(self.user)
+
+        self.assertEqual([15, 13, 12, 18], [reply.reply_id for reply, _ in result])
+
+    def test_getOwnReplies_returnsEmptyList_whenUserHasNoReplies(self):
+        self.user.user_id = 8
+        with patch('services.replies_service.read_query', side_effect=self.db.execute):
+            self.assertEqual([], replies_service.get_own_replies(self.user))
+
+    def test_getOwnReplies_returnsEmptyList_whenEveryReplyIsInaccessible(self):
+        self.user.user_id = 7
+        with patch('services.replies_service.read_query', side_effect=self.db.execute):
+            self.assertEqual([], replies_service.get_own_replies(self.user))
 
 
 if __name__ == '__main__':

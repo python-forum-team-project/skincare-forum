@@ -75,6 +75,51 @@ class Translations_Should(unittest.TestCase):
                 self.assertEqual({'language': language, 't': translations.get_translations(language)},
                                  translations.translation_context(Mock(cookies={'language': language})))
 
+    def test_releaseMessagesResolve_inEveryLanguage(self):
+        messages = (
+            'There is no user with that username.',
+            'That user is already a member of this topic.',
+            'The author always has access to their own topic.',
+            'Members can only be added to private topics. Make the topic private first.',
+            'That user is not a member of this topic.',
+            'The member was removed.',
+            'Only the author or an admin can add or remove members, and not on a locked topic.',
+            'You cannot reply to this topic. It may be locked, or your account may be blocked.',
+            'Only the author of the topic can choose its best reply.',
+            'This reply does not exist or has been deleted.',
+            'You can only edit your own replies.',
+            'Only the author of a reply or an admin can delete it.',
+            'You cannot vote in this topic.',
+            'You cannot vote for your own reply.',
+            'A vote can only be a like or a dislike.',
+            'Enter the username of the person you want to add.',
+            'You left the topic.',
+        )
+        catalogs = translations.load_translations()
+        for language, catalog in catalogs.items():
+            request = Mock(cookies={'language': language})
+            for message in messages:
+                with self.subTest(language=language, message=message):
+                    self.assertIn(message, catalog['messages'])
+                    translated = translations.translate_message(request, message)
+                    self.assertEqual(catalog['messages'][message], translated)
+                    if language == 'en':
+                        self.assertEqual(message, translated)
+                    else:
+                        self.assertNotEqual(message, translated)
+
+    def test_invitationTemplateUsesExactlyOneUsernamePlaceholder(self):
+        key = '{username} can now see this topic.'
+        cases = (('en', 'fixture_user can now see this topic.'),
+                 ('bg', 'fixture_user вече има достъп до тази тема.'),
+                 ('de', 'fixture_user kann dieses Thema jetzt sehen.'))
+        for language, expected in cases:
+            with self.subTest(language=language):
+                template = translations.get_translations(language)['messages'][key]
+                names = [name for _, name, _, _ in Formatter().parse(template) if name]
+                self.assertEqual(['username'], names)
+                self.assertEqual(expected, template.format(username='fixture_user'))
+
 
 class ChangeLanguage_Should(unittest.TestCase):
 

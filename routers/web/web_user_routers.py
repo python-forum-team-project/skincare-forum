@@ -12,7 +12,7 @@ from services.avatar_service import save_avatar, delete_avatar
 from services.email_service import get_pending_registration, get_check_email_registration
 from services.sessions_service import delete_session, get_online_user_ids, get_last_active_times
 from services.topics_service import get_user_topics
-from services.replies_service import get_admin_replies_by_author
+from services.replies_service import get_admin_replies_by_author, get_own_replies
 from os import environ
 from common.errors import PASSWORD_RESET_HEADERS
 from common.translations import get_language, translation_context, SUPPORTED_LANGUAGES
@@ -242,6 +242,18 @@ def user_profile(request: Request):
     return templates.TemplateResponse(request=request, name='profile.html',
                                       context={'error': error, 'message': message, 'current_user': current_user, 'profile': profile,
                                                'my_topics': my_topics, 'can_create_topic': can_create_topic(current_user)})
+
+
+@web_user_router.get('/profile/replies', response_class=HTMLResponse)
+def my_replies(request: Request):
+    current_user = get_web_current_user(request)
+
+    if current_user is None:
+        return RedirectResponse(url='/login', status_code=303)
+
+    replies = get_own_replies(current_user)
+    return templates.TemplateResponse(request=request, name='my_replies.html',
+                                      context={'current_user': current_user, 'replies': replies})
 
 
 @web_user_router.post('/profile/password')

@@ -1,5 +1,6 @@
 import re
 import unittest
+from html import escape
 from unittest.mock import Mock, call, patch
 
 with patch.dict('os.environ', {'JWT_SECRET': 'test-secret'}):
@@ -867,6 +868,64 @@ class WebAddMember_Should(unittest.TestCase):
         mock_add.assert_called_once_with(42, user, 6)
         self.assertEqual('/forum/topics/42', response.headers['location'])
         self.assertEqual('petar_g can now see this topic.', request.session['message'])
+
+
+class WebInvitationLanguage_Should(unittest.TestCase):
+
+    def setUp(self):
+        app = FastAPI()
+        app.mount('/static', StaticFiles(directory='static'), name='static')
+        app.include_router(web_topic_routers.web_topic_router)
+        self.client = TestClient(SessionMiddleware(app, secret_key='test-invitation-session'), follow_redirects=False)
+        self.addCleanup(self.client.close)
+        self.user = make_user()
+        self.topic_url = '/forum/topics/42'
+        self.invited = make_user(user_id=6).model_copy(update={'username': 'fixture_invitee'})
+        topic = make_topic_response().model_copy(update={'is_private': True})
+        self.enterContext(patch.object(web_topic_routers, 'get_web_current_user', return_value=self.user))
+        self.enterContext(patch.object(web_topic_routers, 'get_topic_by_id', return_value=topic))
+        self.enterContext(patch.object(web_topic_routers, 'get_topic_permissions', return_value={}))
+        self.enterContext(patch.object(web_topic_routers, 'get_topic_members', return_value=[]))
+        self.enterContext(patch.object(web_topic_routers.replies_service, 'get_best_reply', return_value=None))
+        self.enterContext(patch.object(web_topic_routers.votes_service, 'get_user_votes_in_topic', return_value={}))
+        self.lookup = self.enterContext(patch.object(web_topic_routers, 'get_user_by_username', return_value=self.invited))
+        self.add = self.enterContext(patch.object(web_topic_routers, 'add_topic_member', return_value=[self.invited]))
+
+    def test_invitationFlashUsesSelectedLanguage_andPreservesUsername(self):
+        cases = (
+            ('en', 'fixture_invitee can now see this topic.'),
+            ('bg', 'fixture_invitee вече има достъп до тази тема.'),
+            ('de', 'fixture_invitee kann dieses Thema jetzt sehen.'),
+        )
+        for language, expected in cases:
+            with self.subTest(language=language):
+                self.client.cookies.set('language', language)
+                csrf = self.client.get(self.topic_url).context['csrf_token']
+                response = self.client.post(f'{self.topic_url}/members/add',
+                                            data={'username': self.invited.username, 'csrf_token': csrf})
+
+                self.assertEqual(303, response.status_code)
+                self.assertEqual(self.topic_url, response.headers['location'])
+                self.lookup.assert_called_with(self.invited.username)
+                self.add.assert_called_with(42, self.user, self.invited.user_id)
+                page = self.client.get(response.headers['location'])
+                self.assertEqual(200, page.status_code)
+                self.assertEqual(language, page.context['language'])
+                self.assertEqual(expected, page.context['message'])
+                self.assertIn(f'<p class="success">{expected}</p>', page.text)
+                self.assertNotIn(expected, self.client.get(self.topic_url).text)
+
+    def test_invitationFlashEscapesUsername_whenRendered(self):
+        username = '<fixture>'
+        self.lookup.return_value = self.invited.model_copy(update={'username': username})
+        csrf = self.client.get(self.topic_url).context['csrf_token']
+        response = self.client.post(f'{self.topic_url}/members/add',
+                                    data={'username': username, 'csrf_token': csrf})
+
+        self.assertEqual(303, response.status_code)
+        page = self.client.get(self.topic_url)
+        self.assertIn(f'<p class="success">{escape(username)} can now see this topic.</p>', page.text)
+        self.assertNotIn(username, page.text)
 
 
 @patch('routers.web.web_topic_routers.templates.TemplateResponse')

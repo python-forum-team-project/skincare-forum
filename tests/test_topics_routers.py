@@ -233,6 +233,73 @@ class TopicsRouters_Should(unittest.TestCase):
                 self.assertEqual(status, ctx.exception.status_code)
 
 
+class TopicDetailsHttp_Should(unittest.TestCase):
+
+    def setUp(self):
+        app = FastAPI()
+        app.include_router(topics_routers.topics_router)
+        self.client = TestClient(app)
+        self.addCleanup(self.client.close)
+        self.topic = Topic(topic_id=42, author_id=9, title='A public topic', content='Fixture discussion',
+                           is_private=False, is_locked=False)
+        service = topics_routers.topics_service
+        self.get_model = self.enterContext(patch.object(service, '_get_topic_model', return_value=self.topic))
+        self.members = self.enterContext(patch.object(service, '_get_topic_member_ids', return_value=[]))
+        row = (42, 'fixture_author', self.topic.title, self.topic.content, datetime(2026, 12, 10), False, False)
+        self.read = self.enterContext(patch.object(service, 'read_query', side_effect=[[row], []]))
+        self.get_topic = self.enterContext(patch.object(service, 'get_topic_by_id', wraps=service.get_topic_by_id))
+
+    def test_guestReadsPublicTopic_usingOnlyPathId(self):
+        response = self.client.get('/topics/42')
+
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(42, response.json()['id'])
+        self.assertEqual(self.topic.title, response.json()['title'])
+        self.get_topic.assert_called_once_with(42, None)
+
+    def test_queryIdCannotOverridePathId(self):
+        response = self.client.get('/topics/42', params={'id': 99, 'topic_id': 99})
+
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(42, response.json()['id'])
+        self.get_topic.assert_called_once_with(42, None)
+        self.get_model.assert_called_once_with(42)
+
+    def test_nonexistentTopicReturns404_withoutReadingContent(self):
+        self.get_model.return_value = None
+
+        response = self.client.get('/topics/42')
+
+        self.assertEqual(404, response.status_code)
+        self.assertEqual({'detail': 'Topic with ID: (42) was not found!'}, response.json())
+        self.read.assert_not_called()
+
+    def test_privateTopicRejectsGuestAndNonmember_withoutReadingContent(self):
+        self.topic.is_private = True
+
+        guest = self.client.get('/topics/42')
+        with patch('common.auth.resolve_user', return_value=make_user()):
+            nonmember = self.client.get('/topics/42', headers={'Authorization': 'Bearer fixture-token'})
+
+        self.assertEqual(401, guest.status_code)
+        self.assertEqual({'detail': 'Log in to view this topic'}, guest.json())
+        self.assertEqual(403, nonmember.status_code)
+        self.assertEqual({'detail': 'This topic is private'}, nonmember.json())
+        self.read.assert_not_called()
+
+    def test_privateTopicIsReadableByCurrentMember(self):
+        self.topic.is_private = True
+        self.members.return_value = [4]
+        row = (42, 'fixture_author', self.topic.title, self.topic.content, datetime(2026, 12, 10), False, True)
+        self.read.side_effect = [[row], []]
+        with patch('common.auth.resolve_user', return_value=make_user()):
+            response = self.client.get('/topics/42', headers={'Authorization': 'Bearer fixture-token'})
+
+        self.assertEqual(200, response.status_code)
+        self.assertTrue(response.json()['is_private'])
+        self.get_topic.assert_called_once_with(42, make_user())
+
+
 class TopicSummaryAccess_Should(unittest.TestCase):
 
     def setUp(self):

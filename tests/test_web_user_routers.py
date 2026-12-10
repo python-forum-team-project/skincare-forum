@@ -4,6 +4,9 @@ from html import unescape
 from io import BytesIO
 from unittest.mock import AsyncMock, Mock, patch
 from fastapi import FastAPI, HTTPException, UploadFile
+from fastapi.staticfiles import StaticFiles
+from fastapi.testclient import TestClient
+from starlette.middleware.sessions import SessionMiddleware
 
 with patch.dict('os.environ', {'JWT_SECRET': 'test-secret'}):
     from routers.web import web_user_routers
@@ -558,6 +561,106 @@ class WebPasswordChange_Should(unittest.TestCase):
                 self.assertEqual('/profile', response.headers['location'])
                 self.assertNotIn('set-cookie', response.headers)
                 self.assertEqual(message, request.session['password_error_message'])
+
+
+class WebMyReplies_Should(unittest.TestCase):
+
+    def setUp(self):
+        app = FastAPI()
+        app.add_middleware(SessionMiddleware, secret_key='test-session-secret')
+        app.mount('/static', StaticFiles(directory='static'), name='static')
+        app.include_router(web_user_routers.web_user_router)
+        self.client = TestClient(app)
+        self.addCleanup(self.client.close)
+
+        self.user = make_user()
+        auth_patch = patch.multiple('common.auth',
+                                    get_session_from_token=Mock(return_value=(4, 'test-session')),
+                                    get_user_by_id=Mock(return_value=self.user),
+                                    is_session_valid=Mock(return_value=True),
+                                    update_last_seen=Mock())
+        auth_patch.start()
+        self.addCleanup(auth_patch.stop)
+
+    @patch('routers.web.web_user_routers.get_user_topics', return_value=[])
+    @patch('routers.web.web_user_routers.get_user_profile')
+    @patch('services.replies_service.read_query')
+    def test_profileLinksToOwnReplies_inEachLanguage(self, mock_read, mock_profile, mock_topics):
+        mock_profile.return_value = UserProfile(**self.user.model_dump(), first_name='Test', last_name='User',
+                                                email='test@example.com')
+        created_at = datetime(2026, 11, 23, 12, 0)
+        mock_read.return_value = [(6, 42, 4, 'My original reply.', created_at, 'Original topic title')]
+        self.client.cookies.set('access_token', 'test-token')
+
+        for language, heading, topic_link in (('en', 'My Replies', 'View Topic'),
+                                              ('bg', 'Моите отговори', 'Към темата'),
+                                              ('de', 'Meine Antworten', 'Zum Thema')):
+            with self.subTest(language=language):
+                self.client.cookies.set('language', language)
+                profile = self.client.get('/profile')
+                response = self.client.get('/profile/replies?user_id=99')
+
+                self.assertEqual(200, profile.status_code)
+                self.assertIn(f'href="/profile/replies">{heading}</a>', profile.text)
+                self.assertEqual(200, response.status_code)
+                self.assertIn(f'<html lang="{language}">', response.text)
+                self.assertIn(f'<h1>{heading}</h1>', response.text)
+                self.assertIn(f'href="/forum/topics/42#reply-6">{topic_link}</a>', response.text)
+                self.assertIn('name="return_to" value="/profile/replies"', response.text)
+                self.assertIn('Original topic title', response.text)
+                self.assertIn('My original reply.', response.text)
+                translations = get_translations(language)
+                self.assertIn(created_at.strftime(translations['common']['date_time_format']), response.text)
+                self.assertIn(f'href="/profile">{translations["profile"]["back"]}</a>', response.text)
+                self.assertIn(translations['profile']['my_replies_intro'], response.text)
+                self.assertEqual((4, False, 4, 4), mock_read.call_args.args[1])
+
+        self.assertEqual(3, mock_read.call_count)
+
+    @patch('services.replies_service.read_query')
+    def test_escapesTopicTitlesAndReplyContent(self, mock_read):
+        mock_read.return_value = [(6, 42, 4, '<script>alert(1)</script>', datetime(2026, 11, 23), '<b>Topic</b>')]
+        self.client.cookies.set('access_token', 'test-token')
+
+        response = self.client.get('/profile/replies')
+
+        self.assertEqual(200, response.status_code)
+        self.assertIn('&lt;script&gt;alert(1)&lt;/script&gt;', response.text)
+        self.assertIn('&lt;b&gt;Topic&lt;/b&gt;', response.text)
+        self.assertNotIn('<script>alert(1)</script>', response.text)
+        self.assertNotIn('<b>Topic</b>', response.text)
+
+    @patch('services.replies_service.read_query', return_value=[])
+    def test_displaysLocalizedEmptyState_whenNoRepliesAreAccessible(self, mock_read):
+        self.client.cookies.set('access_token', 'test-token')
+
+        for language in ('en', 'bg', 'de'):
+            with self.subTest(language=language):
+                self.client.cookies.set('language', language)
+                response = self.client.get('/profile/replies')
+
+                self.assertEqual(200, response.status_code)
+                self.assertIn(get_translations(language)['profile']['no_replies'], unescape(response.text))
+                self.assertNotIn('class="reply-card"', response.text)
+
+    @patch('services.replies_service.read_query')
+    def test_redirectsGuestToLogin_beforeLoadingReplies(self, mock_read):
+        response = self.client.get('/profile/replies', follow_redirects=False)
+
+        self.assertEqual(303, response.status_code)
+        self.assertEqual('/login', response.headers['location'])
+        mock_read.assert_not_called()
+
+    @patch('services.replies_service.read_query')
+    def test_redirectsBlockedUserToLogin_beforeLoadingReplies(self, mock_read):
+        self.user.is_blocked = True
+        self.client.cookies.set('access_token', 'test-token')
+
+        response = self.client.get('/profile/replies', follow_redirects=False)
+
+        self.assertEqual(303, response.status_code)
+        self.assertEqual('/login', response.headers['location'])
+        mock_read.assert_not_called()
 
 
 class WebProfile_Should(unittest.TestCase):

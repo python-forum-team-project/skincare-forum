@@ -10,11 +10,11 @@ topics_router = APIRouter(prefix='/topics', tags=['Topics'])
 
 
 @topics_router.get('/{topic_id}')
-def get_topic_by_id(id: int, user: User | None = Depends(auth.get_viewer)):
-    result = topics_service.get_topic_by_id(id, user)
+def get_topic_by_id(topic_id: int, user: User | None = Depends(auth.get_viewer)):
+    result = topics_service.get_topic_by_id(topic_id, user)
 
     if result == errors.TOPIC_NOT_FOUND:
-        raise HTTPException(status_code=404, detail=f'Topic with ID: ({id}) was not found!')
+        raise HTTPException(status_code=404, detail=f'Topic with ID: ({topic_id}) was not found!')
     if result == errors.LOGIN_REQUIRED:
         raise HTTPException(status_code=401, detail='Log in to view this topic')
     if result == errors.CANNOT_VIEW_TOPIC:

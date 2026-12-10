@@ -1,12 +1,35 @@
 <!DOCTYPE html>
 <html lang="{{ language }}">
 <head>
-    {% from 'macros.html' import load_favicon with context %}
-    {{ load_favicon() }}
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link href="{{ url_for('static', path='/css/styles.css') }}" type="text/css" rel="stylesheet">
+    {% from 'macros.html' import load_header, load_footer, load_favicon with context %}
+    {{ load_favicon() }}
     <title>SkinCare Forum - {{ t.profile.my_replies }}</title>
 </head>
 <body>
+    {{ load_header(current_user, csrf_token, '/profile/replies') }}
 
+    <main class="profile-page">
+        <h1>{{ t.profile.my_replies }}</h1>
+        <p class="page-description">{{ t.profile.my_replies_intro }}</p>
+        <a class="button-link profile-secondary" href="/profile">{{ t.profile.back }}</a>
+
+        <div class="replies-list">
+            {% for reply, topic_title in replies %}
+                <article class="reply-card">
+                    <h2>{{ topic_title }}</h2>
+                    <p class="post-info">{{ reply.created_at.strftime(t.common.date_time_format) }}</p>
+                    <p class="post-content">{{ reply.content }}</p>
+                    <a href="/forum/topics/{{ reply.topic_id }}#reply-{{ reply.reply_id }}">{{ t.profile.view_topic }}</a>
+                </article>
+            {% else %}
+                <p>{{ t.profile.no_replies }}</p>
+            {% endfor %}
+        </div>
+    </main>
+
+    {{ load_footer() }}
 </body>
 </html>
