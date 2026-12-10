@@ -14,33 +14,33 @@
                     show_visibility=False, is_private=False) %}
     <div class="grid-form-container post-form">
         {% if error %}
-            <p class="error">{{ error }}</p>
+            <p class="error">{{ t.messages.get(error, error) }}</p>
         {% endif %}
 
         <form action="{{ action }}" method="post">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <div class="grid-container-lr">
                 <fieldset>
-                    <label for="title">Title</label>
+                    <label for="title">{{ t.topics.title }}</label>
                     <input id="title" name="title" type="text" value="{{ title }}"
                            minlength="16" maxlength="128" required
-                           placeholder="e.g. Which retinol is best for beginners?">
-                    <small class="field-hint">16 to 128 characters</small>
+                           placeholder="{{ t.topics.title_example }}">
+                    <small class="field-hint">{{ t.topics.title_limits }}</small>
                 </fieldset>
                 <fieldset>
-                    <label for="content">Content</label>
+                    <label for="content">{{ t.topics.content }}</label>
                     <textarea id="content" name="content" rows="10"
                               minlength="32" maxlength="8192" required
-                              placeholder="Describe your question, routine or experience.">{{ content }}</textarea>
-                    <small class="field-hint">32 to 8192 characters</small>
+                              placeholder="{{ t.topics.content_example }}">{{ content }}</textarea>
+                    <small class="field-hint">{{ t.topics.content_limits }}</small>
                 </fieldset>
 
                 {% if show_visibility %}
                 <fieldset>
-                    <label for="is_private">Visibility</label>
+                    <label for="is_private">{{ t.topics.visibility }}</label>
                     <select id="is_private" name="is_private">
-                        <option value="false" {% if not is_private %}selected{% endif %}>Public: everyone can read it</option>
-                        <option value="true" {% if is_private %}selected{% endif %}>Private: only people you invite</option>
+                        <option value="false" {% if not is_private %}selected{% endif %}>{{ t.topics.public_option }}</option>
+                        <option value="true" {% if is_private %}selected{% endif %}>{{ t.topics.private_option }}</option>
                     </select>
                 </fieldset>
                 {% endif %}
@@ -62,11 +62,14 @@
     avatar_url - the uploaded profile picture, or None to show the default one
 #}
 {% macro author_card(username, role, avatar_url) %}
+    {% from 'macros.html' import public_user_url %}
     <div class="post-author">
-        <img class="post-avatar" src="{{ avatar_url or '/static/images/default-avatar.png' }}"
-             alt="{{ username }}'s profile picture" width="56" height="56">
-        <span class="post-author-name">{{ username }}</span>
-        <span class="role-badge role-{{ role if role in ('owner', 'admin', 'moderator') else 'user' }}">{{ role | capitalize }}</span>
+        <a class="post-author-link" href="{{ public_user_url(username) }}">
+            <img class="post-avatar" src="{{ avatar_url or '/static/images/default-avatar.png' }}"
+                 alt="" width="56" height="56">
+            <span class="post-author-name">{{ username }}</span>
+        </a>
+        <span class="role-badge role-{{ role if role in ('owner', 'admin', 'moderator') else 'user' }}">{{ t.roles.get(role, role | capitalize) }}</span>
     </div>
 {% endmacro %}
 
@@ -83,18 +86,18 @@
 {% macro reply_form(action, button_text, content, error, csrf_token) %}
     <div class="grid-form-container post-form">
         {% if error %}
-            <p class="error">{{ error }}</p>
+            <p class="error">{{ t.messages.get(error, error) }}</p>
         {% endif %}
 
         <form action="{{ action }}" method="post">
             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
             <div class="grid-container-lr">
                 <fieldset>
-                    <label for="content">Your reply</label>
+                    <label for="content">{{ t.replies.yours }}</label>
                     <textarea id="content" name="content" rows="8"
                               minlength="2" maxlength="8192" required
-                              placeholder="Share your experience or answer the question.">{{ content }}</textarea>
-                    <small class="field-hint">2 to 8192 characters</small>
+                              placeholder="{{ t.replies.content_example }}">{{ content }}</textarea>
+                    <small class="field-hint">{{ t.replies.content_limits }}</small>
                 </fieldset>
                 <fieldset>
                     <button type="submit">{{ button_text }}</button>

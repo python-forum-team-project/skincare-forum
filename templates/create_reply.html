@@ -1,29 +1,29 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ language }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link href="{{ url_for('static', path='/css/styles.css') }}"
           type="text/css" rel="stylesheet">
-    {% from 'macros.html' import load_header, load_footer, load_favicon %}
-    {% from 'topic_macros.html' import reply_form %}
+    {% from 'macros.html' import load_header, load_footer, load_favicon with context %}
+    {% from 'topic_macros.html' import reply_form with context %}
     {{ load_favicon() }}
-    <title>SkinCare Forum - Add Reply</title>
+    <title>SkinCare Forum - {{ t.replies.add }}</title>
 </head>
 <body>
-    {{ load_header(current_user, csrf_token) }}
+    {{ load_header(current_user, csrf_token, '/forum/topics/' ~ topic.id) }}
 
     <main>
-        <p class="breadcrumb"><a href="/forum/topics/{{ topic.id }}">&larr; Back to the topic</a></p>
-        <h1>Add Reply</h1>
+        <p class="breadcrumb"><a href="/forum/topics/{{ topic.id }}">&larr; {{ t.replies.back_to_topic }}</a></p>
+        <h1>{{ t.replies.add }}</h1>
 
         <article class="topic-card reply-context">
-            <p class="post-info">Replying to <strong>{{ topic.author }}</strong></p>
+            <p class="post-info">{{ t.replies.reply_to }} <strong>{{ topic.author }}</strong></p>
             <h2>{{ topic.title }}</h2>
             <p class="post-content">{{ topic.content | truncate(300) }}</p>
         </article>
 
-        {{ reply_form('/forum/topics/' ~ topic.id ~ '/replies/create', 'Post Reply', content, error, csrf_token) }}
+        {{ reply_form('/forum/topics/' ~ topic.id ~ '/replies/create', t.replies.post, content, error, csrf_token) }}
     </main>
 
     {{ load_footer() }}

@@ -1,12 +1,26 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ language }}">
 <head>
-    {% from 'macros.html' import load_favicon %}
-    {{ load_favicon() }}
     <meta charset="UTF-8">
-    <title>Title</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link href="{{ url_for('static', path='/css/styles.css') }}" type="text/css" rel="stylesheet">
+    {% from 'macros.html' import load_header, load_footer, load_favicon, activity_replies with context %}
+    {{ load_favicon() }}
+    <title>SkinCare Forum - {{ t.profile.my_replies }}</title>
 </head>
 <body>
+    {{ load_header(current_user, csrf_token, '/profile/replies') }}
 
+    <main class="profile-page">
+        <h1>{{ t.profile.my_replies }}</h1>
+        <p class="page-description">{{ t.profile.my_replies_intro }}</p>
+        <a class="button-link profile-secondary" href="/profile">{{ t.profile.back }}</a>
+
+        <div class="profile-setting profile-topics">
+            {{ activity_replies(replies, t.profile.no_replies) }}
+        </div>
+    </main>
+
+    {{ load_footer() }}
 </body>
 </html>

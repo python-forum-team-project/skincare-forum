@@ -1,6 +1,6 @@
 
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ language }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -8,21 +8,21 @@
     <link href="{{ url_for('static', path='/css/styles.css') }}"
           type="text/css" rel="stylesheet">
 
-    {% from 'macros.html' import load_header, load_footer, load_favicon %}
+    {% from 'macros.html' import load_header, load_footer, load_favicon with context %}
     {{ load_favicon() }}
 
-    <title>SkinCare® Forum - Edit Profile</title>
+    <title>SkinCare® Forum - {{ t.profile.edit }}</title>
 </head>
 <body>
-    {{ load_header(current_user, csrf_token) }}
+    {{ load_header(current_user, csrf_token, '/profile/edit') }}
 
     <main>
-        <h1>Edit Profile</h1>
-        <p class="page-description">Update your personal information.</p>
-        <p class="page-description">Fill in only the fields you want to change.</p>
+        <h1>{{ t.profile.edit }}</h1>
+        <p class="page-description">{{ t.profile.edit_intro }}</p>
+        <p class="page-description">{{ t.profile.edit_hint }}</p>
 
         {% if error %}
-            <p class="error">{{ error }}</p>
+            <p class="error">{{ t.messages.get(error, error) }}</p>
         {% endif %}
 
         <div class="grid-form-container">
@@ -35,7 +35,7 @@
                 <div class="grid-container-lr">
 
                     <fieldset>
-                      <label for="first_name">First Name</label>
+                      <label for="first_name">{{ t.common.first_name }}</label>
                       <input type="text"
                              id="first_name"
                              name="first_name"
@@ -45,7 +45,7 @@
                   </fieldset>
 
                   <fieldset>
-                      <label for="last_name">Last Name</label>
+                      <label for="last_name">{{ t.common.last_name }}</label>
                       <input type="text"
                              id="last_name"
                              name="last_name"
@@ -55,7 +55,7 @@
                   </fieldset>
 
                   <fieldset>
-                      <label for="email">Email</label>
+                      <label for="email">{{ t.common.email }}</label>
                       <input type="email"
                              id="email"
                              name="email"
@@ -63,7 +63,7 @@
                   </fieldset>
 
                     <fieldset>
-                        <button type="submit">Save Changes</button>
+                        <button type="submit">{{ t.common.save_changes }}</button>
                     </fieldset>
 
                 </div>
@@ -71,7 +71,7 @@
         </div>
 
         <p class="page-description">
-            <a href="/profile">Back to Profile</a>
+            <a href="/profile">{{ t.profile.back }}</a>
         </p>
     </main>
 

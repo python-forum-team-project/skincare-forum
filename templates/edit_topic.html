@@ -1,24 +1,24 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ language }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link href="{{ url_for('static', path='/css/styles.css') }}"
           type="text/css" rel="stylesheet">
-    {% from 'macros.html' import load_header, load_footer, load_favicon %}
+    {% from 'macros.html' import load_header, load_footer, load_favicon with context %}
     {{ load_favicon() }}
-    {% from 'topic_macros.html' import topic_form %}
-    <title>SkinCare Forum - Edit Topic</title>
+    {% from 'topic_macros.html' import topic_form with context %}
+    <title>SkinCare Forum - {{ t.topics.edit }}</title>
 </head>
 <body>
-    {{ load_header(current_user, csrf_token) }}
+    {{ load_header(current_user, csrf_token, '/forum/topics/' ~ topic_id ~ '/edit') }}
 
     <main>
-        <p class="breadcrumb"><a href="/forum/topics/{{ topic_id }}">&larr; Back to the topic</a></p>
-        <h1>Edit Topic</h1>
-        <p class="page-description">Update the title and content of your topic.</p>
+        <p class="breadcrumb"><a href="/forum/topics/{{ topic_id }}">&larr; {{ t.topics.back }}</a></p>
+        <h1>{{ t.topics.edit }}</h1>
+        <p class="page-description">{{ t.topics.edit_intro }}</p>
 
-        {{ topic_form('/forum/topics/' ~ topic_id ~ '/edit', 'Save Changes', title, content, error, csrf_token) }}
+        {{ topic_form('/forum/topics/' ~ topic_id ~ '/edit', t.common.save_changes, title, content, error, csrf_token) }}
     </main>
 
     {{ load_footer() }}

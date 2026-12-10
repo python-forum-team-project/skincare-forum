@@ -1,26 +1,26 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ language }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link href="{{ url_for('static', path='/css/styles.css') }}"
           type="text/css" rel="stylesheet">
-    {% from 'macros.html' import load_header, load_footer, load_favicon %}
-    {% from 'topic_macros.html' import author_card %}
+    {% from 'macros.html' import load_header, load_footer, load_favicon with context %}
+    {% from 'topic_macros.html' import author_card with context %}
     {{ load_favicon() }}
     <title>SkinCare Forum - {{ topic.title }}</title>
 </head>
 <body>
-    {{ load_header(current_user, csrf_token) }}
+    {{ load_header(current_user, csrf_token, '/forum/topics/' ~ topic.id) }}
 
     <main>
-        <p class="breadcrumb"><a href="/forum/topics">&larr; All topics</a></p>
+        <p class="breadcrumb"><a href="/forum/topics">&larr; {{ t.topics.all }}</a></p>
 
         {% if message %}
-            <p class="success">{{ message }}</p>
+            <p class="success">{{ t.messages.get(message, message) }}</p>
         {% endif %}
         {% if error %}
-            <p class="error">{{ error }}</p>
+            <p class="error">{{ t.messages.get(error, error) }}</p>
         {% endif %}
 
         <article class="topic-card topic-main post-layout">
@@ -28,25 +28,25 @@
 
             <div class="post-body">
             <h1>{{ topic.title }}</h1>
-            <p class="post-info">Posted {{ topic.created_at.strftime('%d %b %Y, %H:%M') }}</p>
+            <p class="post-info">{{ topic.created_at.strftime(t.common.date_time_format) }}</p>
 
             {% if topic.is_locked or topic.is_private %}
             <p class="topic-badges">
-                {% if topic.is_private %}<span class="badge">Private</span>{% endif %}
-                {% if topic.is_locked %}<span class="badge badge-locked">Locked</span>{% endif %}
+                {% if topic.is_private %}<span class="badge">{{ t.topics.private }}</span>{% endif %}
+                {% if topic.is_locked %}<span class="badge badge-locked">{{ t.topics.locked }}</span>{% endif %}
             </p>
             {% endif %}
 
             <p class="post-content">{{ topic.content }}</p>
 
             {% if topic.is_locked %}
-                <p class="post-status">This topic is locked. It can be read, but it cannot get new replies or be edited.</p>
+                <p class="post-status">{{ t.topics.locked_info }}</p>
             {% endif %}
 
             {% if can_edit_topic or can_delete_topic or can_lock_topic or can_change_privacy %}
             <div class="post-actions">
                 {% if can_edit_topic %}
-                    <a class="button-link" href="/forum/topics/{{ topic.id }}/edit">Edit Topic</a>
+                    <a class="button-link" href="/forum/topics/{{ topic.id }}/edit">{{ t.topics.edit }}</a>
                 {% endif %}
 
                 {% if can_change_privacy %}
@@ -54,7 +54,7 @@
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                     <input type="hidden" name="is_private" value="{{ 'false' if topic.is_private else 'true' }}">
                     <button class="button-link" type="submit">
-                        {{ 'Make Public' if topic.is_private else 'Make Private' }}
+                        {{ t.topics.make_public if topic.is_private else t.topics.make_private }}
                     </button>
                 </form>
                 {% endif %}
@@ -64,16 +64,17 @@
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                     <input type="hidden" name="is_locked" value="{{ 'false' if topic.is_locked else 'true' }}">
                     <button class="button-link" type="submit">
-                        {{ 'Unlock Topic' if topic.is_locked else 'Lock Topic' }}
+                        {{ t.topics.unlock if topic.is_locked else t.topics.lock }}
                     </button>
                 </form>
                 {% endif %}
 
                 {% if can_delete_topic %}
                 <form action="/forum/topics/{{ topic.id }}/delete" method="post"
-                      onsubmit="return confirm('Delete this topic and all its replies? This cannot be undone.');">
+                      data-confirm-message="{{ t.topics.confirm_delete }}"
+                      onsubmit="return confirm(this.dataset.confirmMessage);">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                    <button class="button-link delete-button" type="submit">Delete Topic</button>
+                    <button class="button-link delete-button" type="submit">{{ t.topics.delete }}</button>
                 </form>
                 {% endif %}
             </div>
@@ -83,8 +84,8 @@
 
         {% if topic.is_private %}
         <section class="members-card" aria-labelledby="members-heading">
-            <h2 id="members-heading">Members</h2>
-            <p class="post-info">This topic is private. Only its author, admins and these members can see it.</p>
+            <h2 id="members-heading">{{ t.members.heading }}</h2>
+            <p class="post-info">{{ t.members.description }}</p>
 
             {% if members %}
             <ul class="members-list">
@@ -95,30 +96,31 @@
                     {% if can_manage_members %}
                     <form action="/forum/topics/{{ topic.id }}/members/{{ member.user_id }}/remove" method="post">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                        <button class="button-link delete-button small-button" type="submit">Remove</button>
+                        <button class="button-link delete-button small-button" type="submit">{{ t.members.remove }}</button>
                     </form>
                     {% elif current_user and current_user.user_id == member.user_id %}
                     <form action="/forum/topics/{{ topic.id }}/members/{{ member.user_id }}/remove" method="post"
-                          onsubmit="return confirm('Leave this topic? You will no longer be able to see it.');">
+                          data-confirm-message="{{ t.members.confirm_leave }}"
+                          onsubmit="return confirm(this.dataset.confirmMessage);">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                        <button class="button-link delete-button small-button" type="submit">Leave</button>
+                        <button class="button-link delete-button small-button" type="submit">{{ t.members.leave }}</button>
                     </form>
                     {% endif %}
                 </li>
                 {% endfor %}
             </ul>
             {% else %}
-                <p class="page-description">Nobody has been added yet.</p>
+                <p class="page-description">{{ t.members.none }}</p>
             {% endif %}
 
             {% if can_manage_members %}
             <form action="/forum/topics/{{ topic.id }}/members/add" method="post" class="add-member-form">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                <label for="username">Add a member</label>
+                <label for="username">{{ t.members.add_member }}</label>
                 <div class="add-member-row">
                     <input id="username" name="username" type="text" required
-                           maxlength="16" placeholder="Their username">
-                    <button class="button-link" type="submit">Add</button>
+                           maxlength="16" placeholder="{{ t.members.username }}">
+                    <button class="button-link" type="submit">{{ t.members.add }}</button>
                 </div>
             </form>
             {% endif %}
@@ -130,30 +132,29 @@
             <section class="topic-summary" aria-labelledby="topic-summary-heading">
                 <div class="topic-summary-header">
                     <div>
-                        <h2 id="topic-summary-heading"><span aria-hidden="true">&#10022;</span> AI Discussion Summary</h2>
-                        <p class="post-info topic-summary-caption">Powered by Groq AI</p>
+                        <h2 id="topic-summary-heading"><span aria-hidden="true">&#10022;</span> {{ t.ai.title }}</h2>
                         {% if not ai_summary %}
-                            <p class="topic-summary-description">Get a quick overview of this discussion.</p>
+                            <p class="topic-summary-description">{{ t.ai.description }}</p>
                         {% endif %}
                     </div>
 
                     {% if can_summarize %}
                         <form action="/forum/topics/{{ topic.id }}/summary" method="post">
                             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                            <button class="button-link" type="submit">{{ 'Regenerate' if ai_summary else 'Summarize Discussion' }}</button>
+                            <button class="button-link" type="submit">{{ t.ai.regenerate if ai_summary else t.ai.generate }}</button>
                         </form>
                     {% endif %}
                 </div>
 
                 {% if ai_summary %}
                     <p class="topic-summary-text">{{ ai_summary }}</p>
-                    <p class="post-info topic-summary-disclaimer">AI-generated summary of community opinions. Not medical advice.</p>
+                    <p class="post-info topic-summary-disclaimer">{{ t.ai.disclaimer }}</p>
                 {% endif %}
             </section>
         {% endif %}
 
-        <section class="replies-list" aria-label="Topic replies">
-            <h2>{{ topic.replies | length }} {{ 'Reply' if topic.replies | length == 1 else 'Replies' }}</h2>
+        <section class="replies-list" aria-label="{{ t.replies.topic_replies }}">
+            <h2>{{ topic.replies | length }} {{ t.replies.heading_one if topic.replies | length == 1 else t.replies.heading_many }}</h2>
 
             {% for reply in topic.replies %}
             {% set is_best = reply.reply_id == best_reply_id %}
@@ -165,27 +166,30 @@
 
                 <div class="post-body">
                 {% if is_best %}
-                    <p class="best-reply-badge"><span aria-hidden="true">&#9733;</span> Best reply</p>
+                    <p class="best-reply-badge"><span aria-hidden="true">&#9733;</span> {{ t.replies.best }}</p>
                 {% endif %}
-                <p class="post-info">{{ reply.created_at.strftime('%d %b %Y, %H:%M') }}</p>
+                <p class="post-info">{{ reply.created_at.strftime(t.common.date_time_format) }}</p>
                 <p class="post-content">{{ reply.content }}</p>
 
-                <div class="vote-bar" aria-label="Votes">
+                <div class="vote-bar" aria-label="{{ t.votes.heading }}">
                     {% if can_vote and not is_own_reply %}
-                        {% for value, label, symbol, count in [(1, 'Like', '&#9650;', reply.likes), (-1, 'Dislike', '&#9660;', reply.dislikes)] %}
+                        {% for value, label, undo_label, symbol, count in [
+                            (1, t.votes.like, t.votes.undo_like, '&#9650;', reply.likes),
+                            (-1, t.votes.dislike, t.votes.undo_dislike, '&#9660;', reply.dislikes)
+                        ] %}
                         <form action="/forum/topics/{{ topic.id }}/replies/{{ reply.reply_id }}/vote" method="post">
                             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                             <input type="hidden" name="vote" value="{{ value }}">
                             <button class="vote-button{% if my_vote == value %} vote-active{% endif %}" type="submit"
                                     aria-pressed="{{ 'true' if my_vote == value else 'false' }}"
-                                    title="{{ 'Take back your ' ~ label | lower if my_vote == value else label }}">
+                                    title="{{ undo_label if my_vote == value else label }}">
                                 <span aria-hidden="true">{{ symbol | safe }}</span> {{ label }} <strong>{{ count }}</strong>
                             </button>
                         </form>
                         {% endfor %}
                     {% else %}
-                        <span class="vote-count"><span aria-hidden="true">&#9650;</span> {{ reply.likes }} {{ 'like' if reply.likes == 1 else 'likes' }}</span>
-                        <span class="vote-count"><span aria-hidden="true">&#9660;</span> {{ reply.dislikes }} {{ 'dislike' if reply.dislikes == 1 else 'dislikes' }}</span>
+                        <span class="vote-count"><span aria-hidden="true">&#9650;</span> {{ reply.likes }} {{ t.votes.like_one if reply.likes == 1 else t.votes.like_many }}</span>
+                        <span class="vote-count"><span aria-hidden="true">&#9660;</span> {{ reply.dislikes }} {{ t.votes.dislike_one if reply.dislikes == 1 else t.votes.dislike_many }}</span>
                     {% endif %}
                 </div>
 
@@ -195,24 +199,25 @@
                         {% if is_best %}
                         <form action="/forum/topics/{{ topic.id }}/best-reply/remove" method="post">
                             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                            <button class="button-link" type="submit">Unmark Best Reply</button>
+                            <button class="button-link" type="submit">{{ t.replies.unmark_best }}</button>
                         </form>
                         {% else %}
                         <form action="/forum/topics/{{ topic.id }}/best-reply" method="post">
                             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                             <input type="hidden" name="reply_id" value="{{ reply.reply_id }}">
-                            <button class="button-link" type="submit">Mark as Best Reply</button>
+                            <button class="button-link" type="submit">{{ t.replies.mark_best }}</button>
                         </form>
                         {% endif %}
                     {% endif %}
                     {% if allowed.can_edit %}
-                        <a class="button-link" href="/forum/topics/{{ topic.id }}/replies/{{ reply.reply_id }}/edit">Edit Reply</a>
+                        <a class="button-link" href="/forum/topics/{{ topic.id }}/replies/{{ reply.reply_id }}/edit">{{ t.replies.edit }}</a>
                     {% endif %}
                     {% if allowed.can_delete %}
                     <form action="/forum/topics/{{ topic.id }}/replies/{{ reply.reply_id }}/delete" method="post"
-                          onsubmit="return confirm('Delete this reply? This cannot be undone.');">
+                          data-confirm-message="{{ t.replies.confirm_delete }}"
+                          onsubmit="return confirm(this.dataset.confirmMessage);">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                        <button class="button-link delete-button" type="submit">Delete Reply</button>
+                        <button class="button-link delete-button" type="submit">{{ t.replies.delete }}</button>
                     </form>
                     {% endif %}
                 </div>
@@ -220,19 +225,19 @@
                 </div>
             </article>
             {% else %}
-                <p class="page-description">No replies yet.</p>
+                <p class="page-description">{{ t.replies.none }}</p>
             {% endfor %}
 
             {% if can_reply %}
                 <p class="page-description">
-                    <a class="button-link" href="/forum/topics/{{ topic.id }}/replies/create">Add Reply</a>
+                    <a class="button-link" href="/forum/topics/{{ topic.id }}/replies/create">{{ t.replies.add }}</a>
                 </p>
             {% elif topic.is_locked %}
-                <p class="page-description">This topic is locked, so new replies are closed.</p>
+                <p class="page-description">{{ t.replies.closed }}</p>
             {% elif not current_user %}
-                <p class="page-description"><a href="/login">Log in</a> to add a reply.</p>
+                <p class="page-description"><a href="/login">{{ t.common.log_in }}</a>{{ t.replies.login_to_reply }}</p>
             {% elif current_user.is_blocked %}
-                <p class="page-description">Your account is blocked. You cannot add replies.</p>
+                <p class="page-description">{{ t.replies.blocked }}</p>
             {% endif %}
         </section>
     </main>

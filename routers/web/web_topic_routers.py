@@ -9,6 +9,7 @@ from data.models.topics import TopicCreate, TopicUpdate
 from data.models.reply import Reply, ReplyCreate, ReplyUpdate
 from services import replies_service, votes_service
 from services.ai_service import summarize_topic
+from common.translations import get_language, translate_message, translation_context
 from services.topics_service import (get_all_topics, get_topic_by_id, get_topic_permissions, get_reply_permissions,
                                      create_topic, update_topic, delete_topic, set_topic_lock,
                                      set_topic_privacy, get_topic_members, add_topic_member,
@@ -17,7 +18,7 @@ from services.users_service import get_user_by_username
 
 
 web_topic_router = APIRouter(prefix='/forum', tags=['Web Topics'])
-templates = Jinja2Templates(directory='templates', context_processors=[csrf_context])
+templates = Jinja2Templates(directory='templates', context_processors=[csrf_context, translation_context])
 
 TOPICS_PER_PAGE = 10
 
@@ -297,7 +298,7 @@ def summarize_topic_submit(request: Request, topic_id: int, csrf_token: str = Fo
     if current_user is None:
         return RedirectResponse(url='/login', status_code=303)
 
-    summary, error = summarize_topic(topic_id, current_user)
+    summary, error = summarize_topic(topic_id, current_user, language=get_language(request))
 
     if error is not None:
         return render_error(request, current_user, error)
@@ -356,7 +357,8 @@ def add_member_submit(request: Request, topic_id: int, username: str = Form(''),
     if isinstance(result, str):
         return member_error_response(request, current_user, result, topic_url)
 
-    request.session['message'] = f'{new_member.username} can now see this topic.'
+    message = translate_message(request, '{username} can now see this topic.')
+    request.session['message'] = message.format(username=new_member.username)
     return RedirectResponse(url=topic_url, status_code=303)
 
 

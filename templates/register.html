@@ -1,28 +1,27 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ language }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link href="{{ url_for('static', path='/css/styles.css') }}"
           type="text/css" rel="stylesheet">
 
-    {% from 'macros.html' import load_header, load_footer, load_favicon %}
+    {% from 'macros.html' import load_header, load_footer, load_favicon with context %}
     {{ load_favicon() }}
-    <title>SkinCare® Forum - Register</title>
+    <title>SkinCare® Forum - {{ t.navigation.register }}</title>
 </head>
 <body>
-    {{ load_header(current_user, csrf_token) }}
+    {{ load_header(current_user, csrf_token, '/register') }}
 
     <main class="auth-page">
-        <h1>Register</h1>
-        <p class="page-description">Join our community and share your skincare experience.</p>
-        <p class="page-description">We will send you a verification email after you submit this form.
-            Follow the link before it expires to complete registration and log in.</p>
+        <h1>{{ t.navigation.register }}</h1>
+        <p class="page-description">{{ t.register.intro }}</p>
+        <p class="page-description">{{ t.register.verification }}</p>
 
         <div class="grid-form-container">
 
             {% if error %}
-                <p class="error">{{ error }}</p>
+                <p class="error">{{ t.messages.get(error, error) }}</p>
             {% endif %}
 
             <form action="/register" method="post">
@@ -30,41 +29,41 @@
                 <div class="grid-container-lr">
 
                     <fieldset>
-                        <label for="first_name">First Name</label>
+                        <label for="first_name">{{ t.common.first_name }}</label>
                         <input id="first_name" name="first_name" type="text"
-                               placeholder="First name" minlength="2"
+                               placeholder="{{ t.register.first_name_placeholder }}" minlength="2"
                                maxlength="32" required>
                     </fieldset>
 
                     <fieldset>
-                        <label for="last_name">Last Name</label>
+                        <label for="last_name">{{ t.common.last_name }}</label>
                         <input id="last_name" name="last_name" type="text"
-                               placeholder="Last name" minlength="2"
+                               placeholder="{{ t.register.last_name_placeholder }}" minlength="2"
                                maxlength="32" required>
                     </fieldset>
 
                     <fieldset>
-                        <label for="email">Email</label>
+                        <label for="email">{{ t.common.email }}</label>
                         <input id="email" name="email" type="email"
-                               placeholder="Email" required>
+                               placeholder="{{ t.common.email }}" required>
                     </fieldset>
 
                     <fieldset>
-                        <label for="username">Username</label>
+                        <label for="username">{{ t.common.username }}</label>
                         <input id="username" name="username" type="text"
-                               placeholder="Username" minlength="2"
+                               placeholder="{{ t.common.username }}" minlength="2"
                                maxlength="16" required>
                     </fieldset>
 
                     <fieldset>
-                        <label for="password">Password</label>
+                        <label for="password">{{ t.common.password }}</label>
                         <input id="password" name="password" type="password"
-                               placeholder="Password" minlength="8"
+                               placeholder="{{ t.common.password }}" minlength="8"
                                maxlength="128" required>
                     </fieldset>
 
                     <fieldset>
-                        <button type="submit">Register</button>
+                        <button type="submit">{{ t.navigation.register }}</button>
                     </fieldset>
 
                 </div>

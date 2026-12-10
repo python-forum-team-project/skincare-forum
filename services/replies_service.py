@@ -1,6 +1,7 @@
 from data.database import read_query, insert_query, update_query
 from data.models.reply import Reply
 from data.models.topics import Topic
+from data.models.user import User
 
 _DATA_REPLY = 'reply_id, topic_id, author_id, content, created_at'
 
@@ -82,6 +83,15 @@ def get_admin_replies_by_author(user_id: int) -> list[tuple[Reply, str]]:
     return [(Reply.from_query_result(*row[:-1]), row[-1]) for row in rows]
 
 
+def get_own_replies(user: User) -> list[tuple[Reply, str]]:
+    # Apply the same visibility rules as can_view_topic before returning replies.
+    rows = read_query('''SELECT r.reply_id, r.topic_id, r.author_id, r.content, r.created_at, t.title FROM replies r JOIN topics t ON t.topic_id = r.topic_id WHERE r.author_id = ? AND (t.is_private = FALSE OR ? OR t.author_id = ? OR EXISTS (SELECT 1 FROM topic_members tm WHERE tm.topic_id = t.topic_id AND tm.user_id = ?)) ORDER BY r.created_at DESC, r.reply_id DESC''',
+                      (user.user_id, user.is_admin(), user.user_id, user.user_id)
+                      )
+
+    return [(Reply.from_query_result(*row[:-1]), row[-1]) for row in rows]
+
+
 def belongs_to_topic(reply_id, topic_id):
     sql = '''
     SELECT 1
@@ -111,15 +121,15 @@ def get_topic_member_ids(topic_id):
     
     
 def get_public_by_author(author_id):
-    sql = f'''
-    SELECT {_DATA_REPLY}
-    FROM replies
-    WHERE author_id = ?
-    AND topic_id IN (SELECT topic_id FROM topics WHERE is_private = FALSE)
-    ORDER BY created_at DESC
-    '''
-    data = read_query(sql, (author_id,))
-    return [Reply.from_query_result(*row) for row in data]
+    return [reply for reply, _ in get_public_replies_by_author(author_id)]
+
+
+def get_public_replies_by_author(author_id: int) -> list[tuple[Reply, str]]:
+    rows = read_query('''SELECT r.reply_id, r.topic_id, r.author_id, r.content, r.created_at, t.title FROM replies r JOIN topics t ON t.topic_id = r.topic_id WHERE r.author_id = ? AND t.is_private = FALSE ORDER BY r.created_at DESC, r.reply_id DESC''',
+                      (author_id,)
+                      )
+
+    return [(Reply.from_query_result(*row[:-1]), row[-1]) for row in rows]
 
 
 def set_best_reply(topic_id, reply_id):

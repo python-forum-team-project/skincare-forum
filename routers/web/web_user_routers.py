@@ -2,6 +2,7 @@ from fastapi import APIRouter, Request, Query, HTTPException, UploadFile, File, 
 from fastapi.templating import Jinja2Templates
 from fastapi.responses import HTMLResponse, RedirectResponse
 from services.users_service import login, get_user_profile, self_delete_user, update_user_profile, admin_search_users, admin_set_blocked, admin_set_role, admin_delete_user, create_pending_registration, verify_registration, resend_verification_email, check_admin_avatar_access, change_password, get_admin_user_profile, EMAIL_VERIFICATION_EXPIRE_MINUTES, forgot_password, reset_password, is_password_reset_token_valid
+from services.users_service import get_public_user
 from data.models.user import UserCreate, LoginData, UserUpdate, PasswordUpdate, EmailResend, ResetPassword, ForgotPassword
 from pydantic import ValidationError
 from services.auth_service import create_token, EXPIRE_MINUTES, get_session_from_token
@@ -12,14 +13,15 @@ from services.avatar_service import save_avatar, delete_avatar
 from services.email_service import get_pending_registration, get_check_email_registration
 from services.sessions_service import delete_session, get_online_user_ids, get_last_active_times
 from services.topics_service import get_user_topics
-from services.replies_service import get_admin_replies_by_author
+from services.replies_service import get_admin_replies_by_author, get_own_replies, get_public_replies_by_author
 from os import environ
 from common.errors import PASSWORD_RESET_HEADERS
+from common.translations import get_language, translation_context, SUPPORTED_LANGUAGES
 
 COOKIE_SECURE = environ.get('COOKIE_SECURE', 'False').lower() == 'true'
 
 web_user_router = APIRouter(tags=['Web Users'])
-templates = Jinja2Templates(directory='templates', context_processors=[csrf_context])
+templates = Jinja2Templates(directory='templates', context_processors=[csrf_context, translation_context])
 
 
 @web_user_router.get('/register', response_class=HTMLResponse)
@@ -40,7 +42,7 @@ def register_user(request: Request, first_name: str = Form(...), last_name: str 
        return templates.TemplateResponse(request=request, name='register.html',
                                          context={'error': 'Invalid registration data', 'current_user': None, 'csrf_token': csrf_token}, status_code=422)
 
-    result, error = create_pending_registration(new_user)
+    result, error = create_pending_registration(new_user, language=get_language(request))
 
     if not result:
         if error == 'existing_user':
@@ -93,7 +95,8 @@ def resend_pending_verification(request: Request, csrf_token: str = Form(...)):
         return RedirectResponse(url='/register', status_code=303)
 
     email, registration_id, _ = registration
-    result, error = resend_verification_email(email, expected_registration_id=registration_id)
+    result, error = resend_verification_email(email, expected_registration_id=registration_id,
+                                              language=get_language(request))
 
     if result:
         message = {'style': 'success', 'text': 'A new verification email has been sent. Please check your inbox.'}
@@ -149,7 +152,7 @@ def resend_verification(request: Request, email: str = Form(...), csrf_token: st
         request.session['error_message'] = 'Invalid email address.'
         return RedirectResponse(url='/login', status_code=303)
 
-    resend_verification_email(str(data.email))
+    resend_verification_email(str(data.email), language=get_language(request))
 
     request.session['success_message'] = 'If a pending registration exists, a verification email will be sent when available.'
 
@@ -224,6 +227,12 @@ def logout(request: Request, csrf_token: str = Form(...)):
     return response
 
 
+def profile_activity(current_user):
+    return {'my_topics': get_user_topics(current_user.user_id),
+            'my_replies': get_own_replies(current_user),
+            'can_create_topic': can_create_topic(current_user)}
+
+
 @web_user_router.get('/profile', response_class=HTMLResponse)
 def user_profile(request: Request):
     current_user = get_web_current_user(request)
@@ -232,14 +241,42 @@ def user_profile(request: Request):
         return RedirectResponse(url='/login', status_code=303)
 
     profile = get_user_profile(current_user)
-    my_topics = get_user_topics(current_user.user_id)
 
     message = request.session.pop('success_message', None)
     error = request.session.pop('delete_error_message', None)
 
     return templates.TemplateResponse(request=request, name='profile.html',
                                       context={'error': error, 'message': message, 'current_user': current_user, 'profile': profile,
-                                               'my_topics': my_topics, 'can_create_topic': can_create_topic(current_user)})
+                                               **profile_activity(current_user)})
+
+
+@web_user_router.get('/profile/replies', response_class=HTMLResponse)
+def my_replies(request: Request):
+    current_user = get_web_current_user(request)
+
+    if current_user is None:
+        return RedirectResponse(url='/login', status_code=303)
+
+    replies = get_own_replies(current_user)
+    return templates.TemplateResponse(request=request, name='my_replies.html',
+                                      context={'current_user': current_user, 'replies': replies})
+
+
+@web_user_router.get('/forum/users/activity', response_class=HTMLResponse)
+def public_user_activity(request: Request, username: str):
+    current_user = get_web_current_user(request)
+    user = get_public_user(username)
+
+    if user is None:
+        return templates.TemplateResponse(request=request, name='error.html',
+                                          context={'current_user': current_user, 'status_code': 404,
+                                                   'message': 'User not found'}, status_code=404)
+
+    topics = get_user_topics(user['user_id'], public_only=True)
+    replies = get_public_replies_by_author(user['user_id'])
+
+    return templates.TemplateResponse(request=request, name='public_user_activity.html',
+                                      context={'current_user': current_user, 'user': user, 'topics': topics, 'replies': replies})
 
 
 @web_user_router.post('/profile/password')
@@ -302,7 +339,8 @@ def delete_user(request: Request, username: str = Form(...), password: str = For
 
     if confirmed_user is None or confirmed_user[0].user_id != current_user.user_id:
         return templates.TemplateResponse(request=request, name='profile.html',
-                                          context={'error': 'Invalid username or password', 'current_user': current_user, 'profile': profile}, status_code=401)
+                                          context={'error': 'Invalid username or password', 'current_user': current_user,
+                                                   'profile': profile, **profile_activity(current_user)}, status_code=401)
 
     is_deleted = self_delete_user(current_user)
 
@@ -707,7 +745,7 @@ def forgot_user_password(request: Request, email: str = Form(...), csrf_token: s
         request.session['password_reset_error'] = 'Invalid email address.'
         return RedirectResponse(url='/forgot-password', status_code=303, headers=PASSWORD_RESET_HEADERS)
 
-    forgot_password(data)
+    forgot_password(data, language=get_language(request))
 
     request.session['password_reset_message'] = 'If an account exists with this email address, a password reset link has been sent.'
 
@@ -744,7 +782,7 @@ def reset_user_password(request: Request, token: str = Form(...), new_password: 
         return templates.TemplateResponse(request=request, name='reset_password.html',
                                           context={'current_user': None, 'token': token, 'error': 'Invalid password data.'}, status_code=422, headers=PASSWORD_RESET_HEADERS)
 
-    success, error = reset_password(data)
+    success, error = reset_password(data, language=get_language(request))
 
     if not success:
         if error == 'passwords_do_not_match':
@@ -760,3 +798,23 @@ def reset_user_password(request: Request, token: str = Form(...), new_password: 
     request.session['password_success_message'] = 'Your password has been successfully reset. You can now log in with your new password.'
 
     return RedirectResponse(url='/login', status_code=303, headers=PASSWORD_RESET_HEADERS)
+
+
+@web_user_router.post('/language', include_in_schema=False)
+def change_language(request: Request, language: str = Form(...), return_to: str = Form('/'), csrf_token: str = Form(...)):
+    verify_csrf(request, csrf_token)
+
+    if language not in SUPPORTED_LANGUAGES:
+        raise HTTPException(status_code=400, detail='Unsupported language')
+
+    if not return_to.startswith('/') or return_to.startswith('//') or '\\' in return_to:
+        return_to = '/'
+
+    if not return_to.isprintable():
+        return_to = '/'
+
+    response = RedirectResponse(url=return_to, status_code=303)
+
+    response.set_cookie(key='language', value=language, max_age=365 * 24 * 60 * 60, httponly=True, secure=COOKIE_SECURE, samesite='lax', path='/')
+
+    return response

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ language }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -7,32 +7,32 @@
     <link href="{{ url_for('static', path='/css/styles.css') }}"
           type="text/css" rel="stylesheet">
 
-    {% from 'macros.html' import load_header, load_footer, load_favicon %}
+    {% from 'macros.html' import load_header, load_footer, load_favicon with context %}
     {{ load_favicon() }}
 
-    <title>SkinCare Forum - Admin Panel</title>
+    <title>SkinCare Forum - {{ t.navigation.admin }}</title>
 </head>
 
 <body>
-    {{ load_header(current_user, csrf_token) }}
+    {{ load_header(current_user, csrf_token, '/admin/users?' ~ ({'search': search, 'limit': limit, 'offset': offset} | urlencode)) }}
 
     <main class="admin-panel">
 
         {% if message %}
-            <p class="success">{{ message }}</p>
+            <p class="success">{{ t.messages.get(message, message) }}</p>
         {% endif %}
 
         {% if error %}
-            <p class="error">{{ error }}</p>
+            <p class="error">{{ t.messages.get(error, error) }}</p>
         {% endif %}
 
-        <h1>Admin Panel</h1>
+        <h1>{{ t.navigation.admin }}</h1>
         <p class="page-description">
-            Manage forum users, account status and roles.
+            {{ t.admin.intro }}
         </p>
 
         <section>
-            <h2>Users</h2>
+            <h2>{{ t.admin.users }}</h2>
 
             <form action="/admin/users" method="get"
                   class="grid-form-container admin-search">
@@ -41,36 +41,36 @@
 
                 <div class="grid-container-lr">
                     <fieldset>
-                        <label for="search">Search users</label>
+                        <label for="search">{{ t.admin.search_users }}</label>
 
                         <input id="search"
                                name="search"
                                type="search"
                                value="{{ search }}"
-                               placeholder="Name, username or email">
+                               placeholder="{{ t.admin.search_placeholder }}">
                     </fieldset>
 
-                    <button type="submit">Search</button>
+                    <button type="submit">{{ t.common.search }}</button>
                 </div>
             </form>
 
             <div class="admin-table" role="region"
-                 aria-label="Forum users" tabindex="0">
+                 aria-label="{{ t.admin.forum_users }}" tabindex="0">
 
                 <table>
-                    <caption>Forum users</caption>
+                    <caption>{{ t.admin.forum_users }}</caption>
 
                     <thead>
                         <tr>
-                            <th scope="col">ID</th>
-                            <th scope="col">Name</th>
-                            <th scope="col">Username</th>
-                            <th scope="col">Email</th>
-                            <th scope="col">Role</th>
-                            <th scope="col">Status</th>
-                            <th scope="col">Last Active<br><small>UTC</small></th>
-                            <th scope="col">Actions</th>
-                            <th scope="col" class="admin-avatar">Profile Photo</th>
+                            <th scope="col">{{ t.admin.id }}</th>
+                            <th scope="col">{{ t.admin.name }}</th>
+                            <th scope="col">{{ t.common.username }}</th>
+                            <th scope="col">{{ t.common.email }}</th>
+                            <th scope="col">{{ t.admin.role }}</th>
+                            <th scope="col">{{ t.admin.status }}</th>
+                            <th scope="col">{{ t.admin.last_active }}<br><small>UTC</small></th>
+                            <th scope="col">{{ t.admin.actions }}</th>
+                            <th scope="col" class="admin-avatar">{{ t.profile.photo }}</th>
                         </tr>
                     </thead>
 
@@ -96,28 +96,28 @@
                                     {% if user.is_deleted %}
                                         <small>&mdash;</small>
                                     {% elif user.is_email_verified %}
-                                        <small class="status-active">Verified</small>
+                                        <small class="status-active">{{ t.common.verified }}</small>
                                     {% else %}
-                                        <small class="status-unverified">Unverified</small>
+                                        <small class="status-unverified">{{ t.common.unverified }}</small>
                                     {% endif %}
                                 </td>
-                                <td class="admin-nowrap">{{ user.role_name }}</td>
+                                <td class="admin-nowrap">{{ t.roles.get(user.role_name, user.role_name) }}</td>
 
                                 <td class="admin-nowrap">
                                     {% if user.is_deleted %}
-                                        <span class="post-status">Deleted</span>
+                                        <span class="post-status">{{ t.admin.deleted }}</span>
                                     {% elif user.is_blocked %}
-                                        <span class="post-status">Blocked</span>
+                                        <span class="post-status">{{ t.admin.blocked }}</span>
                                     {% else %}
-                                        <span class="status-active">Active</span>
+                                        <span class="status-active">{{ t.admin.active }}</span>
                                     {% endif %}
 
                                     {% if not user.is_deleted %}
                                         <br>
                                         {% if user.user_id in online_user_ids %}
-                                            <small class="status-active">Online</small>
+                                            <small class="status-active">{{ t.admin.online }}</small>
                                         {% else %}
-                                            <small>Offline</small>
+                                            <small>{{ t.admin.offline }}</small>
                                         {% endif %}
                                     {% endif %}
                                 </td>
@@ -127,22 +127,22 @@
                                     {% if last_active_at %}
                                         {{ last_active_at.strftime('%d.%m.%Y %H:%M') }}
                                     {% else %}
-                                        Never
+                                        {{ t.admin.never }}
                                     {% endif %}
                                 </td>
 
                                 <td class="admin-actions">
                                     {% if user.is_deleted %}
 
-                                        Deleted account
+                                        {{ t.admin.deleted_account }}
 
                                     {% elif user.user_id == current_user.user_id %}
 
-                                        Your account
+                                        {{ t.admin.own_account }}
 
                                     {% elif user.is_admin() and not current_user.is_owner() %}
 
-                                        Protected Admin or Owner
+                                        {{ t.admin.protected }}
 
                                     {% else %}
 
@@ -155,7 +155,7 @@
                                                        value="{{ csrf_token }}">
 
                                                 <label for="role-{{ user.user_id }}">
-                                                    Role for {{ user.username }}
+                                                    {{ t.admin.role_for.format(username=user.username) }}
                                                 </label>
 
                                                 <select id="role-{{ user.user_id }}"
@@ -165,11 +165,11 @@
 
                                                         {% if role == user.role_name %}
                                                             <option value="{{ role }}" selected>
-                                                                {{ role }}
+                                                                {{ t.roles.get(role, role) }}
                                                             </option>
                                                         {% else %}
                                                             <option value="{{ role }}">
-                                                                {{ role }}
+                                                                {{ t.roles.get(role, role) }}
                                                             </option>
                                                         {% endif %}
 
@@ -178,7 +178,7 @@
                                                 </select>
 
                                                 <button type="submit" class="button-link">
-                                                    Save Role
+                                                    {{ t.admin.save_role }}
                                                 </button>
 
                                             </form>
@@ -199,7 +199,7 @@
 
                                                 <button type="submit"
                                                         class="button-link">
-                                                    Unblock
+                                                    {{ t.admin.unblock }}
                                                 </button>
 
                                             {% else %}
@@ -210,7 +210,7 @@
 
                                                 <button type="submit"
                                                         class="button-link">
-                                                    Block
+                                                    {{ t.admin.block }}
                                                 </button>
 
                                             {% endif %}
@@ -219,7 +219,8 @@
 
                                         <form action="/admin/users/{{ user.user_id }}/delete"
                                               method="post"
-                                              onsubmit="return confirm('Are you sure you want to delete this account? This action cannot be undone.');">
+                                              data-confirm-message="{{ t.admin.confirm_delete }}"
+                                              onsubmit="return confirm(this.dataset.confirmMessage);">
 
                                             <input type="hidden"
                                                    name="csrf_token"
@@ -227,7 +228,7 @@
 
                                             <button type="submit"
                                                     class="button-link delete-button">
-                                                Delete
+                                                {{ t.common.delete }}
                                             </button>
 
                                         </form>
@@ -247,14 +248,14 @@
                                             <div class="photo-picker">
                                                 <input type="file" id="avatar-{{ user.user_id }}" name="file"
                                                        accept="image/jpeg,image/png" required
-                                                       aria-label="Choose photo for {{ user.username }}"
+                                                       aria-label="{{ t.admin.choose_photo_for.format(username=user.username) }}"
                                                        aria-describedby="avatar-filename-{{ user.user_id }}">
-                                                <label for="avatar-{{ user.user_id }}" class="button-link">Choose Photo</label>
+                                                <label for="avatar-{{ user.user_id }}" class="button-link">{{ t.profile.choose_photo }}</label>
                                                 <small id="avatar-filename-{{ user.user_id }}" class="photo-picker-name"
-                                                       aria-live="polite">No file selected</small>
+                                                       aria-live="polite">{{ t.profile.no_file }}</small>
                                             </div>
 
-                                            <button type="submit" class="button-link">Upload Photo</button>
+                                            <button type="submit" class="button-link">{{ t.profile.upload_photo }}</button>
 
                                         </form>
 
@@ -263,10 +264,10 @@
                                             <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                                             <input type="hidden" name="action" value="delete">
                                             {% if user.avatar_url %}
-                                                <a href="{{ user.avatar_url }}">View Photo</a>
-                                                <button type="submit" class="button-link delete-button">Remove Photo</button>
+                                                <a href="{{ user.avatar_url }}">{{ t.profile.view_photo }}</a>
+                                                <button type="submit" class="button-link delete-button">{{ t.profile.remove_photo }}</button>
                                             {% else %}
-                                                <button type="submit" class="button-link delete-button" disabled>Remove Photo</button>
+                                                <button type="submit" class="button-link delete-button" disabled>{{ t.profile.remove_photo }}</button>
                                             {% endif %}
 
                                         </form>
@@ -277,7 +278,7 @@
                         {% else %}
 
                             <tr>
-                                <td colspan="9">No users found.</td>
+                                <td colspan="9">{{ t.admin.no_users }}</td>
                             </tr>
 
                         {% endfor %}
@@ -285,19 +286,19 @@
                 </table>
             </div>
 
-            <nav class="main-nav" aria-label="User pages">
+            <nav class="main-nav" aria-label="{{ t.admin.pages }}">
 
                 {% if offset > 0 %}
                     <a class="nav-item"
                        href="/admin/users?{{ {'search': search, 'limit': limit, 'offset': offset - limit if offset >= limit else 0} | urlencode }}">
-                        Previous
+                        {{ t.common.previous }}
                     </a>
                 {% endif %}
 
                 {% if result | length == limit %}
                     <a class="nav-item"
                        href="/admin/users?{{ {'search': search, 'limit': limit, 'offset': offset + limit} | urlencode }}">
-                        Next
+                        {{ t.common.next }}
                     </a>
                 {% endif %}
 

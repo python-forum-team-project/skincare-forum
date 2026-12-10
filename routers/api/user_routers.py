@@ -7,10 +7,17 @@ from common.auth import get_current_user, get_current_admin, bearer_scheme, get_
 from services.avatar_service import save_avatar, delete_avatar
 from services.users_service import check_admin_avatar_access, change_password
 from services.sessions_service import delete_session, get_online_users_count
+from services.topics_service import get_user_topics
+from data.models.topics import TopicListItem
 from common.errors import PASSWORD_RESET_HEADERS
 
 
 user_router = APIRouter(prefix='/users', tags=['Users'])
+
+
+@user_router.get('/{user_id}/topics', response_model=list[TopicListItem])
+def get_public_user_topics(user_id: int):
+    return get_user_topics(user_id, public_only=True)
 
 
 @user_router.post('', status_code=202)

@@ -2,37 +2,61 @@
     <link rel="icon" type="image/png" href="/static/images/favicon.png">
     {% endmacro %}
 
-    {% macro load_header(user=None, csrf_token=None) %}
+    {% macro load_header(user=None, csrf_token=None, return_to='/', language_note=None) %}
     <header>
-        <a href="/" class="site-brand">
-            <img src="/static/images/skincare-forum-logo.png" width="900" height="300" alt="SkinCare Forum">
-        </a>
-        <p class="header-description">Skincare routines, questions and shared experiences.</p>
-
-        <div class="main-nav">
-            <a href="/" class="nav-item">Home</a>
-            {% if user %}
-                <a href="/profile" class="nav-item">Profile</a>
-                <a href="/forum/topics" class="nav-item">Topics</a>
-
-            {% if user.is_admin() %}
-                    <a href="/admin/users" class="nav-item">Admin Panel</a>
-            {% endif %}
-
-                <form action="/logout" method="post">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                <button class="nav-item" type="submit">Logout</button>
+        <div class="site-header-content">
+            <details class="header-language">
+                <summary aria-label="{{ t.common.language }}: {{ language | upper }}">
+                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                        <circle cx="12" cy="12" r="9"/>
+                        <ellipse cx="12" cy="12" rx="4" ry="9"/>
+                        <path d="M3 12h18"/>
+                    </svg>
+                    {{ language | upper }}
+                    <span aria-hidden="true">&#9662;</span>
+                </summary>
+                <form class="language-selector" action="/language" method="post" aria-label="{{ t.common.language }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <input type="hidden" name="return_to" value="{{ return_to }}">
+                    <button type="submit" name="language" value="en" lang="en" aria-pressed="{{ 'true' if language == 'en' else 'false' }}">English</button>
+                    <button type="submit" name="language" value="bg" lang="bg" aria-pressed="{{ 'true' if language == 'bg' else 'false' }}">Български</button>
+                    <button type="submit" name="language" value="de" lang="de" aria-pressed="{{ 'true' if language == 'de' else 'false' }}">Deutsch</button>
+                    {% if language_note %}
+                        <p class="language-note">{{ language_note }}</p>
+                    {% endif %}
                 </form>
-            {% else %}
-                <a href="/login" class="nav-item">Login</a>
-                <a href="/register" class="nav-item">Register</a>
-            {% endif %}
+            </details>
 
+            <a href="/" class="site-brand">
+                <img src="/static/images/skincare-forum-logo.png" width="900" height="300" alt="SkinCare Forum">
+            </a>
+            <p class="header-description">{{ t.navigation.tagline }}</p>
+
+            <div class="main-nav">
+                <a href="/" class="nav-item">{{ t.navigation.home }}</a>
+                {% if user %}
+                    <a href="/profile" class="nav-item">{{ t.navigation.profile }}</a>
+                {% endif %}
+                <a href="/forum/topics" class="nav-item">{{ t.navigation.topics }}</a>
+
+                {% if user %}
+                    {% if user.is_admin() %}
+                        <a href="/admin/users" class="nav-item">{{ t.navigation.admin }}</a>
+                    {% endif %}
+                    <form action="/logout" method="post">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                        <button class="nav-item" type="submit">{{ t.navigation.logout }}</button>
+                    </form>
+                {% else %}
+                    <a href="/login" class="nav-item">{{ t.navigation.login }}</a>
+                    <a href="/register" class="nav-item">{{ t.navigation.register }}</a>
+                {% endif %}
+            </div>
         </div>
     </header>
             {% if user %}
             <p class="user-greeting">
-                Hello <a href="/profile">{{ user.username }}</a>
+                {{ t.navigation.hello }} <a href="/profile">{{ user.username }}</a>
             </p>
             {% endif %}
     {% endmacro %}
@@ -41,25 +65,66 @@
     {% macro load_footer() %}
     <footer>
         <p>SkinCare® Forum</p>
-        <p>A place to share and learn about skincare.</p>
+        <p>{{ t.footer.description }}</p>
     </footer>
     {% endmacro %}
 
+{% macro public_user_url(username) -%}
+    /forum/users/activity?{{ {'username': username} | urlencode }}
+{%- endmacro %}
+
+{% macro activity_topics(topics, empty_text) %}
+    {% if topics %}
+        <ul>
+            {% for topic in topics %}
+                <li>
+                    <a href="/forum/topics/{{ topic.id }}">{{ topic.title }}</a>
+                    <p class="post-info">
+                        {{ topic.created_at.strftime(t.common.date_time_format) }}
+                        · {{ topic.reply_count }} {{ t.replies.count_one if topic.reply_count == 1 else t.replies.count_many }}
+                        {% if topic.is_private %}<span class="badge">{{ t.topics.private }}</span>{% endif %}
+                        {% if topic.is_locked %}<span class="badge badge-locked">{{ t.topics.locked }}</span>{% endif %}
+                    </p>
+                </li>
+            {% endfor %}
+        </ul>
+    {% else %}
+        <p>{{ empty_text }}</p>
+    {% endif %}
+{% endmacro %}
+
+{% macro activity_replies(replies, empty_text) %}
+    {% if replies %}
+        <ul>
+            {% for reply, topic_title in replies %}
+                <li>
+                    <strong>{{ topic_title }}</strong>
+                    <p class="post-info">{{ reply.created_at.strftime(t.common.date_time_format) }}</p>
+                    <p class="post-content">{{ reply.content }}</p>
+                    <a href="/forum/topics/{{ reply.topic_id }}#reply-{{ reply.reply_id }}">{{ t.profile.view_topic }}</a>
+                </li>
+            {% endfor %}
+        </ul>
+    {% else %}
+        <p>{{ empty_text }}</p>
+    {% endif %}
+{% endmacro %}
+
 {% macro user_form(action, button_text, error=None, csrf_token=None) %}
     {% if error %}
-        <p class="error">{{ error }}</p>
+        <p class="error">{{ t.messages.get(error, error) }}</p>
     {% endif %}
 
     <form action="{{ action }}" method="post">
         <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
         <div class="grid-container-lr">
             <fieldset>
-                <label for="username">Username</label>
-                <input id="username" name="username" type="text" placeholder="Username" required>
+                <label for="username">{{ t.common.username }}</label>
+                <input id="username" name="username" type="text" placeholder="{{ t.common.username }}" required>
             </fieldset>
             <fieldset>
-                <label for="password">Password</label>
-                <input id="password" name="password" type="password" placeholder="Password" required>
+                <label for="password">{{ t.common.password }}</label>
+                <input id="password" name="password" type="password" placeholder="{{ t.common.password }}" required>
             </fieldset>
             <fieldset>
                 <button type="submit">{{ button_text }}</button>

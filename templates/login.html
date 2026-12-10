@@ -1,40 +1,40 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ language }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link href="../static/css/styles.css" type="text/css" rel="stylesheet">
-    {% from 'macros.html' import load_header, load_footer, load_favicon %}
+    {% from 'macros.html' import load_header, load_footer, load_favicon with context %}
     {{ load_favicon() }}
-    <title>SkinCare® Forum - Login</title>
+    <title>SkinCare® Forum - {{ t.navigation.login }}</title>
 </head>
 <body>
-    {{ load_header(current_user, csrf_token) }}
+    {{ load_header(current_user, csrf_token, '/login') }}
 
     <main class="auth-page">
-        <h1>Welcome back</h1>
-        <p class="page-description">Log in to your SkinCare Forum account.</p>
+        <h1>{{ t.login.welcome }}</h1>
+        <p class="page-description">{{ t.login.intro }}</p>
         {% if message %}
-            <p class="success">{{ message }}</p>
+            <p class="success">{{ t.messages.get(message, message) }}</p>
         {% endif %}
         <div class="grid-form-container">
             {% if error %}
-                <p class="error">{{ error }}</p>
+                <p class="error">{{ t.messages.get(error, error) }}</p>
             {% endif %}
             <form action="/login" method="post" class="grid-container-lr">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
                 <fieldset>
-                    <label for="username">Username</label>
+                    <label for="username">{{ t.common.username }}</label>
                     <input id="username" name="username" autocomplete="username" required>
                 </fieldset>
                 <fieldset>
-                    <label for="password">Password</label>
+                    <label for="password">{{ t.common.password }}</label>
                     <input id="password" name="password" type="password" autocomplete="current-password" required>
-                    <a class="login-forgot" href="/forgot-password">Forgot your password?</a>
+                    <a class="login-forgot" href="/forgot-password">{{ t.forgot_password.question }}</a>
                 </fieldset>
-                <button type="submit">Login</button>
+                <button type="submit">{{ t.navigation.login }}</button>
             </form>
-            <p class="page-description login-register">Don't have an account? <a href="/register">Register</a></p>
+            <p class="page-description login-register">{{ t.login.no_account }} <a href="/register">{{ t.navigation.register }}</a></p>
         </div>
     </main>
 

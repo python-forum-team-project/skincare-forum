@@ -61,13 +61,13 @@ def get_topics_by_replies():
 
 def get_top_users():
     sql = '''
-    SELECT u.user_id, u.username, SUM(v.vote =1) AS likes, SUM(v.vote = -1) AS dislikes, SUM(v.vote =1 ) / COUNT(v.vote) AS likes_ratio
+    SELECT u.user_id, u.username, SUM(v.vote =1) AS likes, SUM(v.vote = -1) AS dislikes, SUM(v.vote =1 ) / COUNT(v.vote) AS likes_ratio, u.avatar_url
     FROM users u
     JOIN replies r ON r.author_id = u.user_id
     JOIN topics t ON t.topic_id = r.topic_id
     JOIN reply_votes v on v.reply_id = r.reply_id
     WHERE t.is_private = FALSE
-    GROUP BY u.username, u.user_id
+    GROUP BY u.username, u.user_id, u.avatar_url
     ORDER BY likes_ratio DESC, likes DESC
     LIMIT 10
     '''
@@ -79,8 +79,9 @@ def get_top_users():
             'username' : username,
             'likes' : int(likes),
             'dislikes' : int(dislikes),
-            'likes_ratio' : round(float(likes_ratio), 2)
+            'likes_ratio' : round(float(likes_ratio), 2),
+            'avatar_url' : avatar_url
         }
-        for user_id, username, likes, dislikes, likes_ratio in data
+        for user_id, username, likes, dislikes, likes_ratio, avatar_url in data
     ]
     

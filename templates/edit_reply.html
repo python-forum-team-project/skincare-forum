@@ -1,24 +1,24 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ language }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link href="{{ url_for('static', path='/css/styles.css') }}"
           type="text/css" rel="stylesheet">
-    {% from 'macros.html' import load_header, load_footer, load_favicon %}
-    {% from 'topic_macros.html' import reply_form %}
+    {% from 'macros.html' import load_header, load_footer, load_favicon with context %}
+    {% from 'topic_macros.html' import reply_form with context %}
     {{ load_favicon() }}
-    <title>SkinCare Forum - Edit Reply</title>
+    <title>SkinCare Forum - {{ t.replies.edit }}</title>
 </head>
 <body>
-    {{ load_header(current_user, csrf_token) }}
+    {{ load_header(current_user, csrf_token, '/forum/topics/' ~ topic.id ~ '#reply-' ~ reply_id) }}
 
     <main>
-        <p class="breadcrumb"><a href="/forum/topics/{{ topic.id }}#reply-{{ reply_id }}">&larr; Back to the topic</a></p>
-        <h1>Edit Reply</h1>
-        <p class="page-description">In: <strong>{{ topic.title }}</strong></p>
+        <p class="breadcrumb"><a href="/forum/topics/{{ topic.id }}#reply-{{ reply_id }}">&larr; {{ t.replies.back }}</a></p>
+        <h1>{{ t.replies.edit }}</h1>
+        <p class="page-description">{{ t.replies.reply_to }} <strong>{{ topic.title }}</strong></p>
 
-        {{ reply_form('/forum/topics/' ~ topic.id ~ '/replies/' ~ reply_id ~ '/edit', 'Save Changes', content, error, csrf_token) }}
+        {{ reply_form('/forum/topics/' ~ topic.id ~ '/replies/' ~ reply_id ~ '/edit', t.common.save_changes, content, error, csrf_token) }}
     </main>
 
     {{ load_footer() }}

@@ -1,33 +1,41 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ language }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <link href="{{ url_for('static', path='/css/styles.css') }}"
           type="text/css" rel="stylesheet">
-    {% from 'macros.html' import load_header, load_footer, load_favicon %}
+    {% from 'macros.html' import load_header, load_footer, load_favicon with context %}
     {{ load_favicon() }}
-    <title>SkinCare Forum - Error {{ status_code }}</title>
+    <title>SkinCare Forum - {{ t.errors.title }} {{ status_code }}</title>
 </head>
 <body>
-    {{ load_header(current_user, csrf_token) }}
+    {% set topic_id = request.path_params.get('topic_id') %}
+    {% if request.method == 'GET' %}
+        {% set return_to = request.url.path %}
+    {% elif topic_id and status_code != 404 %}
+        {% set return_to = '/forum/topics/' ~ topic_id %}
+    {% else %}
+        {% set return_to = '/forum/topics' %}
+    {% endif %}
+    {{ load_header(current_user, csrf_token, return_to) }}
 
     <main>
         <section class="error-page">
             <p class="error-code">{{ status_code }}</p>
             <h1>
-                {% if status_code == 404 %}Page not found
-                {% elif status_code == 401 %}Please log in
-                {% else %}No access
+                {% if status_code == 404 %}{{ t.errors.not_found }}
+                {% elif status_code == 401 %}{{ t.errors.login_required }}
+                {% else %}{{ t.errors.no_access }}
                 {% endif %}
             </h1>
-            <p class="page-description">{{ message }}</p>
+            <p class="page-description">{{ t.messages.get(message, message) }}</p>
 
             <p class="post-actions error-actions">
                 {% if status_code == 401 %}
-                    <a class="button-link" href="/login">Log in</a>
+                    <a class="button-link" href="/login">{{ t.common.log_in }}</a>
                 {% endif %}
-                <a class="button-link" href="/forum/topics">Back to Topics</a>
+                <a class="button-link" href="/forum/topics">{{ t.topics.back_to_list }}</a>
             </p>
         </section>
     </main>
