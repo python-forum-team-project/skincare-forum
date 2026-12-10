@@ -124,6 +124,7 @@ class RepliesRouters_Should(unittest.TestCase):
         self.assertEqual(mock_service.create.return_value, result)
 
     def test_updateReply_updatesReply_whenUserIsAuthor(self, mock_service):
+        set_topic(mock_service)
         mock_service.get_by_id.return_value = make_reply(author_id=4)
         mock_service.update.return_value = make_reply()
 
@@ -417,6 +418,7 @@ class ReplyMutationHttp_Should(unittest.TestCase):
 class ReplyVisibility_Should(unittest.TestCase):
 
     def test_deletesOwnReply(self, mock_service):
+        set_topic(mock_service)
         mock_service.get_by_id.return_value = make_reply()
 
         replies_routers.delete_reply(1, make_user())

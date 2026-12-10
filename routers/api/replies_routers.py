@@ -47,6 +47,10 @@ def update_reply(reply_id: int, body: ReplyUpdate, user: User = Depends(auth.get
     if not permissions.can_edit_reply(user, reply):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail='You cannot edit this reply!')
 
+    topic = _topic_or_404(reply.topic_id)
+    if not permissions.can_view_topic(user, topic, replies_service.get_topic_member_ids(reply.topic_id)):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail='You cannot access this topic!')
+
     return replies_service.update(reply_id, body.content)
 
 @replies_router.delete('/replies/{reply_id}', status_code=status.HTTP_204_NO_CONTENT)
@@ -55,6 +59,10 @@ def delete_reply(reply_id: int, user: User = Depends(auth.get_current_user)):
 
     if not permissions.can_delete_reply(user, reply):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail='You cannot delete this reply!')
+
+    topic = _topic_or_404(reply.topic_id)
+    if not permissions.can_view_topic(user, topic, replies_service.get_topic_member_ids(reply.topic_id)):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail='You cannot access this topic!')
 
     replies_service.delete(reply_id)
     
