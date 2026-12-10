@@ -78,7 +78,7 @@ class PasswordResetService_Should(unittest.TestCase):
         self.assertEqual((True, None), users_service.reset_password(data))
 
         conn.commit.assert_called_once_with()
-        mock_notify.assert_called_once_with('Test', 'test@example.com')
+        mock_notify.assert_called_once_with('Test', 'test@example.com', language='en')
 
     @patch('services.users_service.send_password_reset_email', return_value=False)
     @patch('services.users_service.token_urlsafe', return_value=TOKEN)
@@ -101,7 +101,7 @@ class PasswordResetService_Should(unittest.TestCase):
         self.assertEqual((4, TOKEN_HASH, 45), insert.args[1])
         self.assertEqual((4, TOKEN_HASH), mock_update.call_args.args[1])
         conn.commit.assert_called_once_with()
-        mock_send.assert_called_once_with('Test', 'test@example.com', TOKEN)
+        mock_send.assert_called_once_with('Test', 'test@example.com', TOKEN, language='en')
 
     @patch('services.users_service.delete_expired_password_reset_tokens')
     @patch('services.users_service.send_password_reset_email')
@@ -128,7 +128,7 @@ class PasswordResetService_Should(unittest.TestCase):
         cursor = conn.cursor.return_value
         cursor.fetchone.side_effect = [(4, 'Test', 'test@example.com'), None]
 
-        def send_after_commit(first_name, email, token):
+        def send_after_commit(first_name, email, token, language):
             conn.commit.assert_called_once_with()
             return True
 
@@ -136,7 +136,7 @@ class PasswordResetService_Should(unittest.TestCase):
 
         self.assertTrue(users_service.forgot_password(ForgotPassword(email='test@example.com')))
 
-        mock_send.assert_called_once_with('Test', 'test@example.com', TOKEN)
+        mock_send.assert_called_once_with('Test', 'test@example.com', TOKEN, language='en')
         mock_update.assert_called_once_with('DELETE FROM password_reset_tokens WHERE expires_at <= UTC_TIMESTAMP()')
         conn.rollback.assert_not_called()
 
@@ -159,7 +159,7 @@ class PasswordResetService_Should(unittest.TestCase):
         cursor.fetchone.return_value = ('Test', 'test@example.com')
         cursor.rowcount = 1
 
-        def notification(first_name, email):
+        def notification(first_name, email, language):
             conn.commit.assert_called_once_with()
             return False
 
@@ -177,7 +177,7 @@ class PasswordResetService_Should(unittest.TestCase):
         self.assertEqual(('DELETE FROM user_sessions WHERE user_id = ?', (4,)), revoke.args)
         conn.rollback.assert_not_called()
         mock_hash.assert_called_once_with('new-password')
-        mock_notify.assert_called_once_with('Test', 'test@example.com')
+        mock_notify.assert_called_once_with('Test', 'test@example.com', language='en')
 
     @patch('services.users_service.read_query', return_value=[(4,)])
     @patch('services.users_service.hash_password', return_value='new-hash')
@@ -401,7 +401,7 @@ class PasswordResetRoutes_Should(unittest.IsolatedAsyncioTestCase):
                 self.assert_recovery_headers(headers)
 
         mock_reset.assert_called_once_with(ResetPassword(token=TOKEN, new_password='unique-recovery-password',
-                                                        confirm_password='other-password'))
+                                                        confirm_password='other-password'), language='en')
 
     @patch('routers.web.web_user_routers.reset_password')
     async def test_webResetCsrfRejectionIncludesSecurityHeaders(self, mock_reset):
@@ -477,7 +477,7 @@ class PasswordResetRoutes_Should(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(200, status)
         self.assert_recovery_headers(headers)
         self.assertIn(b'If an account exists', body)
-        mock_forgot.assert_called_once_with(ForgotPassword(email='missing@example.com'))
+        mock_forgot.assert_called_once_with(ForgotPassword(email='missing@example.com'), language='en')
 
         status, headers, _ = await self.request(router, '/forgot-password', 'POST',
                                                 b'email=invalid&csrf_token=test-csrf',

@@ -6,6 +6,7 @@ with patch.dict('os.environ', {'JWT_SECRET': 'test-secret'}):
     from routers.web import web_topic_routers
 from data.models.user import Role, User
 from common import errors
+from common.translations import get_translations
 from data.models.topics import TopicReply, TopicResponse
 from datetime import datetime
 from fastapi import FastAPI, HTTPException
@@ -552,6 +553,35 @@ class WebTopicSummary_Should(unittest.TestCase):
                     self.assertIn(f'="{self.topic_url}/{action}"', response.text)
                 self.complete.assert_called_once()
                 self.complete.reset_mock()
+
+    def test_summaryUsesSelectedLanguage_andKeepsMixedLanguageReplies(self):
+        self.topic.content = 'I use sunscreen.'
+        self.topic.replies[0].content = 'Аз ползвам крем.'
+        self.topic.replies[1].content = 'Ich bevorzuge ein Gel.'
+        discussion = (f'Topic: {self.topic.title}\n\nContent: I use sunscreen.\n\n'
+                      'Reply 1: Аз ползвам крем.\n\nReply 2: Ich bevorzuge ein Gel.')
+        for selected, language in (('en', 'en'), ('bg', 'bg'), ('de', 'de'), ('fr', 'en')):
+            with self.subTest(selected=selected):
+                self.client.cookies.set('language', selected)
+                csrf = self.client.get(self.topic_url).context['csrf_token']
+
+                response = self.client.post(self.summary_url, data={'csrf_token': csrf})
+
+                self.assertEqual(200, response.status_code)
+                self.assertEqual(language, response.context['language'])
+                self.assertEqual(self.summary, response.context['ai_summary'])
+                self.assertIn(f'name="return_to" value="{self.topic_url}"', response.text)
+                self.assertIn('Аз ползвам крем.', response.text)
+                self.assertIn('Ich bevorzuge ein Gel.', response.text)
+                self.assertIn('&lt;script&gt;alert(1)&lt;/script&gt;', response.text)
+                self.assertNotIn('<script>alert(1)</script>', response.text)
+                locale = get_translations(language)['ai']
+                self.assertIn(locale['title'], response.text)
+                self.complete.assert_called_once()
+                self.assertEqual([{'role': 'system', 'content': locale['summary_prompt'].format(
+                    language_name=locale['language_name'])}, {'role': 'user', 'content': discussion}],
+                    self.complete.call_args.kwargs['messages'])
+                self.mock_groq.reset_mock()
 
     def test_hidesSummaryForm_forGuestBlockedUserPrivateTopicOrTooFewReplies(self):
         cases = (

@@ -5,6 +5,7 @@ from datetime import datetime
 with patch.dict('os.environ', {'JWT_SECRET': 'test-secret'}):
     from services import stats_service
     from routers.web import web_home_routers
+from common.translations import get_translations
 from data.models.user import User
 
 
@@ -75,7 +76,7 @@ class HomeRouters_Should(unittest.TestCase):
 
     def test_homeTemplateShowsInitialOnlineCount(self):
         template = web_home_routers.templates.get_template('index.html')
-        html = template.render(stats={'online_users': 3}, url_for=lambda name, path: '/static' + path)
+        html = template.render(language='en', t=get_translations('en'), stats={'online_users': 3}, url_for=lambda name, path: '/static' + path)
 
         self.assertIn('id="online-users">3</p>', html)
 
@@ -91,7 +92,7 @@ class HomeRouters_Should(unittest.TestCase):
         for role, message in cases:
             with self.subTest(role=role):
                 user = User(user_id=4, username='test_user', role_name=role, is_blocked=False)
-                html = template.render(stats={}, current_user=user, url_for=lambda name, path: '/static' + path)
+                html = template.render(language='en', t=get_translations('en'), stats={}, current_user=user, url_for=lambda name, path: '/static' + path)
 
                 greeting = 'Hello <a href="/profile">test_user</a>'
                 self.assertIn(greeting, html)

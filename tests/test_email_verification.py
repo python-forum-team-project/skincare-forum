@@ -43,7 +43,7 @@ class CreatePendingRegistration_Should(unittest.TestCase):
         self.assertIn('token_hash', sql)
         self.assertIn('UTC_TIMESTAMP(), UTC_TIMESTAMP(), UTC_TIMESTAMP() + INTERVAL ? MINUTE', sql)
         self.assertEqual((*REGISTRATION_ROW[1:], TOKEN_HASH, 5), params)
-        mock_send.assert_called_once_with('Test', EMAIL, TOKEN)
+        mock_send.assert_called_once_with('Test', EMAIL, TOKEN, language='en')
 
     def test_rejectsDuplicateUsernameOrEmail_beforeSendingMail(self, mock_read, mock_update, mock_insert, mock_hash, mock_token, mock_send):
         mock_read.return_value = [(4,)]
@@ -174,7 +174,7 @@ class ResendVerification_Should(unittest.TestCase):
         self.assertIn('SET token_hash = ?, last_sent_at = UTC_TIMESTAMP()', sql)
         self.assertIn('last_sent_at <= UTC_TIMESTAMP() - INTERVAL 60 SECOND', sql)
         self.assertIn('expires_at > UTC_TIMESTAMP()', sql)
-        mock_send.assert_called_once_with('Test', EMAIL, TOKEN)
+        mock_send.assert_called_once_with('Test', EMAIL, TOKEN, language='en')
 
     def test_doesNotSend_whenRegistrationIsMissingOrExpired(self, mock_read, mock_update, mock_token, mock_send):
         mock_read.return_value = []

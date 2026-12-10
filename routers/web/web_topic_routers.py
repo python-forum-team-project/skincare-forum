@@ -7,7 +7,7 @@ from common.auth import get_web_current_user
 from common.csrf import csrf_context, verify_csrf
 from data.models.topics import TopicCreate, TopicUpdate
 from services.ai_service import summarize_topic
-from common.translations import translation_context
+from common.translations import get_language, translation_context
 from services.topics_service import (get_all_topics, get_topic_by_id, get_topic_permissions,
                                      create_topic, update_topic, delete_topic, set_topic_lock,
                                      set_topic_privacy, SORT_OPTIONS)
@@ -260,7 +260,7 @@ def summarize_topic_submit(request: Request, topic_id: int, csrf_token: str = Fo
     if current_user is None:
         return RedirectResponse(url='/login', status_code=303)
 
-    summary, error = summarize_topic(topic_id, current_user)
+    summary, error = summarize_topic(topic_id, current_user, language=get_language(request))
 
     if error is not None:
         return render_error(request, current_user, error)

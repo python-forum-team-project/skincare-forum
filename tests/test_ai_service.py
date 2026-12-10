@@ -6,6 +6,7 @@ from groq import APIConnectionError, APIError, APITimeoutError, RateLimitError
 from httpx import Request, Response
 
 from common import errors
+from common.translations import get_translations
 from data.models.topics import TopicReply, TopicResponse
 from data.models.user import Role, User
 from services import ai_service
@@ -22,11 +23,13 @@ class GenerateTopicSummary_Should(unittest.TestCase):
                                                    message=Mock(content='  Members compared cleansers.  '))])
 
         result = ai_service.generate_topic_summary('  Which cleanser do you use?  ')
+        translations = get_translations('en')['ai']
+        prompt = translations['summary_prompt'].format(language_name=translations['language_name'])
 
         self.assertEqual(('Members compared cleansers.', None), result)
         mock_groq.assert_called_once_with(api_key='test-api-key', timeout=15.0, max_retries=0)
         complete.assert_called_once_with(model='test-model',
-                                         messages=[{'role': 'system', 'content': ai_service.SYSTEM_PROMPT},
+                                         messages=[{'role': 'system', 'content': prompt},
                                                    {'role': 'user', 'content': 'Which cleanser do you use?'}],
                                          reasoning_effort='low', max_completion_tokens=1024, temperature=0.2)
 
@@ -36,6 +39,26 @@ class GenerateTopicSummary_Should(unittest.TestCase):
                              ai_service.generate_topic_summary('A fictional discussion.'))
 
         mock_groq.assert_not_called()
+
+    def test_usesLocalizedSystemPrompt_withoutChangingMixedLanguageDiscussion(self, mock_groq):
+        complete = mock_groq.return_value.__enter__.return_value.chat.completions.create
+        complete.return_value = Mock(choices=[Mock(finish_reason='stop', message=Mock(content='Mock summary.'))])
+        discussion = 'I use sunscreen.\nПолзвам крем.\nIch bevorzuge ein Gel.'
+        cases = (('en', 'in English'), ('bg', 'на български език'), ('de', 'auf Deutsch'),
+                 ('unsupported', 'in English'))
+
+        for language, instruction in cases:
+            with self.subTest(language=language):
+                self.assertEqual(('Mock summary.', None), ai_service.generate_topic_summary(discussion, language))
+                complete.assert_called_once()
+                messages = complete.call_args.kwargs['messages']
+                locale = get_translations(language)['ai']
+                self.assertEqual({'role': 'system', 'content': locale['summary_prompt'].format(
+                    language_name=locale['language_name'])}, messages[0])
+                self.assertIn(instruction, messages[0]['content'])
+                self.assertEqual({'role': 'user', 'content': discussion}, messages[1])
+                mock_groq.assert_called_once()
+                mock_groq.reset_mock()
 
     def test_returnsEmptyDiscussion_whenContentIsBlank(self, mock_groq):
         for discussion in ('', '  \n\t'):
@@ -203,7 +226,7 @@ class SummarizeTopic_Should(unittest.TestCase):
 
                 self.assertEqual(result, ai_service.summarize_topic(7, self.user))
                 mock_prepare.assert_called_once_with(7, self.user)
-                mock_generate.assert_called_once_with(self.discussion)
+                mock_generate.assert_called_once_with(self.discussion, language='en')
                 if result[1] is None:
                     mock_topic.assert_called_once_with(7, self.user)
                 else:
@@ -226,7 +249,7 @@ class SummarizeTopic_Should(unittest.TestCase):
 
                 self.assertEqual((None, error), ai_service.summarize_topic(7, self.user))
                 mock_prepare.assert_called_once_with(7, self.user)
-                mock_generate.assert_called_once_with(self.discussion)
+                mock_generate.assert_called_once_with(self.discussion, language='en')
                 mock_topic.assert_called_once_with(7, self.user)
                 mock_prepare.reset_mock()
                 mock_generate.reset_mock()
@@ -238,6 +261,16 @@ class SummarizeTopic_Should(unittest.TestCase):
         self.assertEqual((None, errors.AI_ACCESS_DENIED), ai_service.summarize_topic(7, None))
         mock_generate.assert_not_called()
         mock_topic.assert_not_called()
+
+    def test_passesRequestedLanguage_toGeneration(self, mock_prepare, mock_generate, mock_topic):
+        mock_prepare.return_value = self.discussion, None
+        mock_generate.return_value = 'Mock summary.', None
+        mock_topic.return_value = self.topic
+
+        self.assertEqual(('Mock summary.', None), ai_service.summarize_topic(7, self.user, language='bg'))
+
+        mock_generate.assert_called_once_with(self.discussion, language='bg')
+        mock_topic.assert_called_once_with(7, self.user)
 
     def test_returnsEmptyDiscussion_whenPreparationReturnsNoText(self, mock_prepare, mock_generate, mock_topic):
         mock_prepare.return_value = None, None

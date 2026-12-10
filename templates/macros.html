@@ -4,41 +4,55 @@
 
     {% macro load_header(user=None, csrf_token=None, return_to='/', language_note=None) %}
     <header>
-        <a href="/" class="site-brand">
-            <img src="/static/images/skincare-forum-logo.png" width="900" height="300" alt="SkinCare Forum">
-        </a>
-        <p class="header-description">{{ t.navigation.tagline }}</p>
+        <div class="site-header-content">
+            <details class="header-language">
+                <summary aria-label="{{ t.common.language }}: {{ language | upper }}">
+                    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                        <circle cx="12" cy="12" r="9"/>
+                        <ellipse cx="12" cy="12" rx="4" ry="9"/>
+                        <path d="M3 12h18"/>
+                    </svg>
+                    {{ language | upper }}
+                    <span aria-hidden="true">&#9662;</span>
+                </summary>
+                <form class="language-selector" action="/language" method="post" aria-label="{{ t.common.language }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                    <input type="hidden" name="return_to" value="{{ return_to }}">
+                    <button type="submit" name="language" value="en" lang="en" aria-pressed="{{ 'true' if language == 'en' else 'false' }}">English</button>
+                    <button type="submit" name="language" value="bg" lang="bg" aria-pressed="{{ 'true' if language == 'bg' else 'false' }}">Български</button>
+                    <button type="submit" name="language" value="de" lang="de" aria-pressed="{{ 'true' if language == 'de' else 'false' }}">Deutsch</button>
+                    {% if language_note %}
+                        <p class="language-note">{{ language_note }}</p>
+                    {% endif %}
+                </form>
+            </details>
 
-        <div class="main-nav">
-            <a href="/" class="nav-item">{{ t.navigation.home }}</a>
-            {% if user %}
-                <a href="/profile" class="nav-item">{{ t.navigation.profile }}</a>
+            <a href="/" class="site-brand">
+                <img src="/static/images/skincare-forum-logo.png" width="900" height="300" alt="SkinCare Forum">
+            </a>
+            <p class="header-description">{{ t.navigation.tagline }}</p>
+
+            <div class="main-nav">
+                <a href="/" class="nav-item">{{ t.navigation.home }}</a>
+                {% if user %}
+                    <a href="/profile" class="nav-item">{{ t.navigation.profile }}</a>
+                {% endif %}
                 <a href="/forum/topics" class="nav-item">{{ t.navigation.topics }}</a>
 
-            {% if user.is_admin() %}
-                    <a href="/admin/users" class="nav-item">{{ t.navigation.admin }}</a>
-            {% endif %}
-
-                <form action="/logout" method="post">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-                <button class="nav-item" type="submit">{{ t.navigation.logout }}</button>
-                </form>
-            {% else %}
-                <a href="/login" class="nav-item">{{ t.navigation.login }}</a>
-                <a href="/register" class="nav-item">{{ t.navigation.register }}</a>
-            {% endif %}
-
+                {% if user %}
+                    {% if user.is_admin() %}
+                        <a href="/admin/users" class="nav-item">{{ t.navigation.admin }}</a>
+                    {% endif %}
+                    <form action="/logout" method="post">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+                        <button class="nav-item" type="submit">{{ t.navigation.logout }}</button>
+                    </form>
+                {% else %}
+                    <a href="/login" class="nav-item">{{ t.navigation.login }}</a>
+                    <a href="/register" class="nav-item">{{ t.navigation.register }}</a>
+                {% endif %}
+            </div>
         </div>
-        <form class="language-selector" action="/language" method="post" aria-label="{{ t.common.language }}">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
-            <input type="hidden" name="return_to" value="{{ return_to }}">
-            <button type="submit" name="language" value="en" lang="en" aria-pressed="{{ 'true' if language == 'en' else 'false' }}">English</button>
-            <button type="submit" name="language" value="bg" lang="bg" aria-pressed="{{ 'true' if language == 'bg' else 'false' }}">Български</button>
-            <button type="submit" name="language" value="de" lang="de" aria-pressed="{{ 'true' if language == 'de' else 'false' }}">Deutsch</button>
-            {% if language_note %}
-                <p class="language-note">{{ language_note }}</p>
-            {% endif %}
-        </form>
     </header>
             {% if user %}
             <p class="user-greeting">

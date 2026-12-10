@@ -10,6 +10,7 @@ with patch.dict('os.environ', {'JWT_SECRET': 'test-secret'}):
     from routers.api import topics_routers
 
 from common import errors
+from common.translations import get_translations
 from data.models.topics import (AddMemberRequest, Topic, TopicCreate, TopicLock, TopicMember, TopicPrivacy,
                                 TopicReply, TopicResponse, TopicUpdate)
 from data.models.user import Role, User
@@ -295,6 +296,18 @@ class TopicSummaryAccess_Should(unittest.TestCase):
                 self.complete.assert_called_once()
                 self.mock_topic.reset_mock()
                 self.complete.reset_mock()
+
+    def test_restSummaryUsesEnglish_evenWithGermanCookie(self):
+        self.client.cookies.set('language', 'de')
+
+        response = self.client.post(self.url, headers=self.headers)
+
+        self.assertEqual(200, response.status_code)
+        self.assertEqual({'summary': 'Test summary.'}, response.json())
+        self.complete.assert_called_once()
+        locale = get_translations('en')['ai']
+        prompt = locale['summary_prompt'].format(language_name=locale['language_name'])
+        self.assertEqual({'role': 'system', 'content': prompt}, self.complete.call_args.kwargs['messages'][0])
 
     def test_rejectsMissingAndInvalidBearerTokens(self):
         for headers in ({}, {'Authorization': 'Bearer invalid-token'}):

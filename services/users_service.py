@@ -10,6 +10,7 @@ from secrets import token_urlsafe
 from hashlib import sha256
 from services.email_service import send_email
 from datetime import datetime, timedelta, timezone
+from common.translations import get_translations
 
 
 APP_BASE_URL = environ.get('APP_BASE_URL', 'http://localhost:8000').rstrip('/')
@@ -48,26 +49,18 @@ def delete_expired_registrations() -> int:
     return update_query('''DELETE FROM pending_registrations WHERE expires_at <= UTC_TIMESTAMP()''')
 
 
-def send_registration_email(first_name: str, email: str, token: str) -> bool:
+def send_registration_email(first_name: str, email: str, token: str, language: str = 'en') -> bool:
     verification_link = f'{APP_BASE_URL}/verify-email?token={token}'
 
-    subject = 'SkinCare Forum - Verify your email'
-
-    body = (
-        f'Hello {first_name},\n\n'
-        f'Thank you for registering at SkinCare Forum.\n\n'
-        f'Please verify your email address using the following link:\n'
-        f'{verification_link}\n\n'
-        f'Your registration expires {EMAIL_VERIFICATION_EXPIRE_MINUTES} minutes after your initial request.\n\n'
-        f'If you did not request this registration, please ignore this email.\n\n'
-        f'Best regards,\n'
-        f'SkinCare Forum Team'
-    )
+    translations = get_translations(language)['emails']
+    subject = translations['verification_subject']
+    body = translations['verification_body'].format(first_name=first_name, verification_link=verification_link,
+                                                    expiry_minutes=EMAIL_VERIFICATION_EXPIRE_MINUTES)
 
     return send_email(email, subject, body)
 
 
-def create_pending_registration(new_user: UserCreate) -> tuple[bool, str | None]:
+def create_pending_registration(new_user: UserCreate, language: str = 'en') -> tuple[bool, str | None]:
     delete_expired_registrations()
 
     existing_user = read_query('''SELECT user_id FROM users WHERE username = ? OR email = ?''',
@@ -101,7 +94,7 @@ def create_pending_registration(new_user: UserCreate) -> tuple[bool, str | None]
             return False, 'pending_registration'
         raise
 
-    if not send_registration_email(new_user.first_name, str(new_user.email), token):
+    if not send_registration_email(new_user.first_name, str(new_user.email), token, language=language):
         update_query('''DELETE
                         FROM pending_registrations
                         WHERE token_hash = ?''',
@@ -167,7 +160,8 @@ def verify_registration(token: str) -> tuple[int | None, str | None]:
     return user_id, None
 
 
-def resend_verification_email(email: str, expected_registration_id: int | None = None) -> tuple[bool, str | None]:
+def resend_verification_email(email: str, expected_registration_id: int | None = None,
+                              language: str = 'en') -> tuple[bool, str | None]:
     delete_expired_registrations()
 
     result = read_query('''SELECT registration_id, first_name, email, token_hash FROM pending_registrations WHERE email = ? AND expires_at > UTC_TIMESTAMP()''',
@@ -192,7 +186,7 @@ def resend_verification_email(email: str, expected_registration_id: int | None =
     if updated == 0:
         return False, 'resend_not_available'
 
-    if not send_registration_email(first_name, email, token):
+    if not send_registration_email(first_name, email, token, language=language):
         update_query('''UPDATE pending_registrations SET token_hash = ? WHERE registration_id = ? AND token_hash = ?''',
                      (old_token_hash, registration_id, token_hash)
                      )
@@ -699,40 +693,26 @@ def delete_expired_password_reset_tokens() -> int:
     return update_query('''DELETE FROM password_reset_tokens WHERE expires_at <= UTC_TIMESTAMP()''')
 
 
-def send_password_reset_email(first_name: str, email: str, token: str) -> bool:
+def send_password_reset_email(first_name: str, email: str, token: str, language: str = 'en') -> bool:
     reset_link = f'{APP_BASE_URL}/reset-password?token={token}'
 
-    subject = 'SkinCare Forum - Password Reset'
-
-    body = (
-        f'Hello {first_name},\n\n'
-        f'We received a request to reset your password.\n\n'
-        f'Click the link below to choose a new password:\n'
-        f'{reset_link}\n\n'
-        f'This link is valid for {PASSWORD_RESET_EXPIRE_MINUTES} minutes.\n\n'
-        f'If you did not request a password reset, please ignore this email.\n\n'
-        f'Best regards,\n'
-        f'SkinCare Forum Team'
-    )
+    translations = get_translations(language)['emails']
+    subject = translations['password_reset_subject']
+    body = translations['password_reset_body'].format(first_name=first_name, reset_link=reset_link,
+                                                      expiry_minutes=PASSWORD_RESET_EXPIRE_MINUTES)
 
     return send_email(email, subject, body)
 
 
-def send_password_reset_notification(first_name: str, email: str) -> bool:
-    subject = 'SkinCare Forum - Password Changed'
-
-    body = (
-        f'Hello {first_name},\n\n'
-        f'Your password has been successfully reset.\n\n'
-        f'If you did not request this change, please contact us immediately.\n\n'
-        f'Best regards,\n'
-        f'SkinCare Forum Team'
-    )
+def send_password_reset_notification(first_name: str, email: str, language: str = 'en') -> bool:
+    translations = get_translations(language)['emails']
+    subject = translations['password_reset_notification_subject']
+    body = translations['password_reset_notification_body'].format(first_name=first_name)
 
     return send_email(email, subject, body)
 
 
-def forgot_password(data: ForgotPassword) -> bool:
+def forgot_password(data: ForgotPassword, language: str = 'en') -> bool:
     delete_expired_password_reset_tokens()
 
     with _get_connection() as conn:
@@ -776,7 +756,7 @@ def forgot_password(data: ForgotPassword) -> bool:
             conn.rollback()
             raise
 
-    if not send_password_reset_email(first_name, email, token):
+    if not send_password_reset_email(first_name, email, token, language=language):
         update_query('''DELETE FROM password_reset_tokens WHERE user_id = ? AND token_hash = ?''',
                      (user_id, token_hash)
                      )
@@ -786,7 +766,7 @@ def forgot_password(data: ForgotPassword) -> bool:
     return True
 
 
-def reset_password(data: ResetPassword) -> tuple[bool, str | None]:
+def reset_password(data: ResetPassword, language: str = 'en') -> tuple[bool, str | None]:
     if data.new_password != data.confirm_password:
         return False, 'passwords_do_not_match'
 
@@ -841,7 +821,7 @@ def reset_password(data: ResetPassword) -> tuple[bool, str | None]:
             conn.rollback()
             raise
 
-    if not send_password_reset_notification(first_name, email):
+    if not send_password_reset_notification(first_name, email, language=language):
         warning(f'Failed to send password reset notification for user {user_id}')
 
     return True, None

@@ -1,11 +1,13 @@
 import unittest
 from datetime import datetime
+from html import unescape
 from io import BytesIO
 from unittest.mock import AsyncMock, Mock, patch
 from fastapi import FastAPI, HTTPException, UploadFile
 
 with patch.dict('os.environ', {'JWT_SECRET': 'test-secret'}):
     from routers.web import web_user_routers
+from common.translations import get_translations
 from data.models.topics import TopicListItem
 from data.models.reply import Reply
 from data.models.user import User, UserProfile
@@ -163,7 +165,7 @@ class CheckEmail_Should(unittest.TestCase):
         response = web_user_routers.resend_pending_verification(request, 'test-csrf')
 
         self.assertEqual('/check-email', response.headers['location'])
-        mock_resend.assert_called_once_with('test@example.com', expected_registration_id=7)
+        mock_resend.assert_called_once_with('test@example.com', expected_registration_id=7, language='en')
 
     @patch('routers.web.web_user_routers.resend_verification_email')
     @patch('services.email_service.get_pending_registration', return_value=(7, 0))
@@ -234,7 +236,7 @@ class CheckEmailForm_Should(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(303, send.await_args_list[0].args[0]['status'])
         mock_pending.assert_called_once_with('test@example.com')
-        mock_resend.assert_called_once_with('test@example.com', expected_registration_id=7)
+        mock_resend.assert_called_once_with('test@example.com', expected_registration_id=7, language='en')
 
 
 class WebEmailVerification_Should(unittest.TestCase):
@@ -296,7 +298,7 @@ class WebEmailVerification_Should(unittest.TestCase):
                 self.assertEqual('If a pending registration exists, a verification email will be sent when available.',
                                  request.session['success_message'])
 
-        mock_resend.assert_called_with('test@example.com')
+        mock_resend.assert_called_with('test@example.com', language='en')
 
     @patch('routers.web.web_user_routers.resend_verification_email')
     def test_rejectsInvalidEmailOrCsrf_beforeResending(self, mock_resend):
@@ -329,7 +331,7 @@ class WebEmailVerification_Should(unittest.TestCase):
 
     def test_rendersRegistrationInstructionsAndError(self):
         template = web_user_routers.templates.get_template('register.html')
-        html = template.render(error='Registration failed.', csrf_token='test-csrf',
+        html = template.render(language='en', t=get_translations('en'), error='Registration failed.', csrf_token='test-csrf',
                                url_for=lambda name, path: '/static' + path)
 
         self.assertIn('verification email', html)
@@ -349,11 +351,11 @@ class WebEmailVerification_Should(unittest.TestCase):
                                                         'test@example.com', verified)
                 profile.is_deleted = deleted
                 if not deleted:
-                    html = profile_template.render(profile=profile, current_user=admin,
+                    html = profile_template.render(language='en', t=get_translations('en'), profile=profile, current_user=admin,
                                                    request=make_request(), csrf_token='test-csrf')
                     self.assertIn(expected, html)
 
-                html = admin_template.render(result=[profile], current_user=admin, online_user_ids=set(),
+                html = admin_template.render(language='en', t=get_translations('en'), result=[profile], current_user=admin, online_user_ids=set(),
                                              offset=0, limit=20, csrf_token='test-csrf',
                                              url_for=lambda name, path: '/static' + path)
                 self.assertLess(html.index('test@example.com'), html.index(expected))
@@ -884,7 +886,7 @@ class ProfileTopicsTemplate_Should(unittest.TestCase):
         for role, badge in (('owner', 'Owner'), ('admin', 'Admin'), ('moderator', 'Moderator'), ('user', None)):
             with self.subTest(role=role):
                 profile = UserProfile.from_query_result(4, 'test_user', role, False, 'Test', 'User', 'test@example.com', True)
-                html = template.render(request=make_request(), current_user=profile, profile=profile)
+                html = template.render(language='en', t=get_translations('en'), request=make_request(), current_user=profile, profile=profile)
                 heading = html.split('<h1>', 1)[1].split('</h1>', 1)[0]
 
                 self.assertIn('Test User', heading)
@@ -899,7 +901,7 @@ class ProfileTopicsTemplate_Should(unittest.TestCase):
         topics = [TopicListItem.from_query_results(8, 'test_user', 'New private topic', '2026-11-22 12:00:00', True, True, 1),
                   TopicListItem.from_query_results(4, 'test_user', 'Older topic', '2026-11-21 12:00:00', False, False, 0)]
 
-        html = template.render(request=make_request(), current_user=profile, profile=profile,
+        html = template.render(language='en', t=get_translations('en'), request=make_request(), current_user=profile, profile=profile,
                                my_topics=topics, can_create_topic=True)
 
         self.assertIn('<details class="profile-setting profile-topics">', html)
@@ -917,11 +919,11 @@ class ProfileTopicsTemplate_Should(unittest.TestCase):
         template = web_user_routers.templates.get_template('profile.html')
         profile = UserProfile.from_query_result(4, 'test_user', 'user', True, 'Test', 'User', 'test@example.com', True)
 
-        html = template.render(request=make_request(), current_user=profile, profile=profile,
+        html = template.render(language='en', t=get_translations('en'), request=make_request(), current_user=profile, profile=profile,
                                my_topics=[], can_create_topic=False)
 
         self.assertIn('<summary>My Topics (0)</summary>', html)
-        self.assertIn("You haven't created any topics yet.", html)
+        self.assertIn("You haven't created any topics yet.", unescape(html))
         self.assertNotIn('href="/forum/topics/create"', html)
 
 
@@ -933,7 +935,7 @@ class ProfileAvatarTemplate_Should(unittest.TestCase):
         profile = UserProfile.from_query_result(4, 'test_user', 'user', False, 'Test', 'User', 'test@example.com', False)
         template = web_user_routers.templates.get_template('profile.html')
 
-        html = template.render(request=request, current_user=profile, profile=profile, csrf_token='test-csrf')
+        html = template.render(language='en', t=get_translations('en'), request=request, current_user=profile, profile=profile, csrf_token='test-csrf')
 
         self.assertIn('action="/profile/avatar" method="post" enctype="multipart/form-data"', html)
         self.assertIn('type="file" id="avatar" name="file"', html)
@@ -948,7 +950,7 @@ class ProfileAvatarTemplate_Should(unittest.TestCase):
         profile = UserProfile.from_query_result(4, 'test_user', 'user', False, 'Test', 'User', 'test@example.com', True, avatar_url)
         template = web_user_routers.templates.get_template('profile.html')
 
-        html = template.render(request=make_request(), current_user=profile, profile=profile, csrf_token='test-csrf')
+        html = template.render(language='en', t=get_translations('en'), request=make_request(), current_user=profile, profile=profile, csrf_token='test-csrf')
 
         self.assertIn(f'src="{avatar_url}"', html)
         self.assertRegex(html, r'<h1>\s*Test User\s*</h1>')
@@ -959,7 +961,9 @@ class ProfileAvatarTemplate_Should(unittest.TestCase):
         self.assertIn('action="/profile/password" method="post"', html)
         self.assertIn('autocomplete="current-password"', html)
         self.assertEqual(2, html.count('autocomplete="new-password"'))
-        self.assertEqual(5, html.count('name="csrf_token" value="test-csrf"'))
+        self.assertEqual(6, html.count('name="csrf_token" value="test-csrf"'))
+        self.assertRegex(html, r'<form[^>]+action="/language"[^>]*>\s*'
+                               r'<input[^>]+name="csrf_token" value="test-csrf">')
 
     def test_opensRelevantSection_whenProfileHasFeedback(self):
         profile = UserProfile.from_query_result(4, 'test_user', 'user', False, 'Test', 'User', 'test@example.com', False)
@@ -975,7 +979,7 @@ class ProfileAvatarTemplate_Should(unittest.TestCase):
             with self.subTest(section=section, message=message):
                 request = make_request()
                 request.session.update(session)
-                html = template.render(request=request, current_user=profile, profile=profile,
+                html = template.render(language='en', t=get_translations('en'), request=request, current_user=profile, profile=profile,
                                        csrf_token='test-csrf', message=message, error=error)
 
                 self.assertRegex(html, rf'id="{section}"\s+open>')
@@ -1247,8 +1251,8 @@ class WebAdminActivity_Should(unittest.TestCase):
 
         html = web_user_routers.admin_user_activity(request, 7).body.decode()
 
-        self.assertIn("This user hasn't created any topics yet.", html)
-        self.assertIn("This user hasn't posted any replies yet.", html)
+        self.assertIn("This user hasn't created any topics yet.", unescape(html))
+        self.assertIn("This user hasn't posted any replies yet.", unescape(html))
         self.assertIn('Never', html)
         self.assertIn('>Offline</small>', html)
 

@@ -15,7 +15,7 @@ from services.topics_service import get_user_topics
 from services.replies_service import get_admin_replies_by_author
 from os import environ
 from common.errors import PASSWORD_RESET_HEADERS
-from common.translations import translation_context, SUPPORTED_LANGUAGES
+from common.translations import get_language, translation_context, SUPPORTED_LANGUAGES
 
 COOKIE_SECURE = environ.get('COOKIE_SECURE', 'False').lower() == 'true'
 
@@ -41,7 +41,7 @@ def register_user(request: Request, first_name: str = Form(...), last_name: str 
        return templates.TemplateResponse(request=request, name='register.html',
                                          context={'error': 'Invalid registration data', 'current_user': None, 'csrf_token': csrf_token}, status_code=422)
 
-    result, error = create_pending_registration(new_user)
+    result, error = create_pending_registration(new_user, language=get_language(request))
 
     if not result:
         if error == 'existing_user':
@@ -94,7 +94,8 @@ def resend_pending_verification(request: Request, csrf_token: str = Form(...)):
         return RedirectResponse(url='/register', status_code=303)
 
     email, registration_id, _ = registration
-    result, error = resend_verification_email(email, expected_registration_id=registration_id)
+    result, error = resend_verification_email(email, expected_registration_id=registration_id,
+                                              language=get_language(request))
 
     if result:
         message = {'style': 'success', 'text': 'A new verification email has been sent. Please check your inbox.'}
@@ -150,7 +151,7 @@ def resend_verification(request: Request, email: str = Form(...), csrf_token: st
         request.session['error_message'] = 'Invalid email address.'
         return RedirectResponse(url='/login', status_code=303)
 
-    resend_verification_email(str(data.email))
+    resend_verification_email(str(data.email), language=get_language(request))
 
     request.session['success_message'] = 'If a pending registration exists, a verification email will be sent when available.'
 
@@ -708,7 +709,7 @@ def forgot_user_password(request: Request, email: str = Form(...), csrf_token: s
         request.session['password_reset_error'] = 'Invalid email address.'
         return RedirectResponse(url='/forgot-password', status_code=303, headers=PASSWORD_RESET_HEADERS)
 
-    forgot_password(data)
+    forgot_password(data, language=get_language(request))
 
     request.session['password_reset_message'] = 'If an account exists with this email address, a password reset link has been sent.'
 
@@ -745,7 +746,7 @@ def reset_user_password(request: Request, token: str = Form(...), new_password: 
         return templates.TemplateResponse(request=request, name='reset_password.html',
                                           context={'current_user': None, 'token': token, 'error': 'Invalid password data.'}, status_code=422, headers=PASSWORD_RESET_HEADERS)
 
-    success, error = reset_password(data)
+    success, error = reset_password(data, language=get_language(request))
 
     if not success:
         if error == 'passwords_do_not_match':

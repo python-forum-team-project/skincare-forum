@@ -28,6 +28,9 @@
     <main class="home-page">
         <h1>{{ t.home.welcome }}</h1>
         <p class="page-description">{{ t.home.share }}<br>{{ t.home.discuss }}</p>
+        {% if not current_user %}
+            <p class="page-description"><a class="button-link" href="/forum/topics">{{ t.navigation.topics }}</a></p>
+        {% endif %}
 
         <img class="forum-image" src="{{ url_for('static', path='/images/home-hero.webp') }}"
              width="2172" height="724" alt="{{ t.home.hero_alt }}">
